@@ -1,7 +1,7 @@
 # Mastermind Local documentation
 
 This directory is the public product guide for the self-hosted Mastermind
-Local snapshot. The current beta is `2.0.0-beta`.
+Local snapshot. The current beta is `2.0.0-beta.1`.
 
 ## Start here
 

@@ -109,8 +109,8 @@ export class BridgeClient {
               break
 
             case 'create_note':
-              const createInput = toolMessage.input as { path?: string; content: string }
-              result = await createFile(createInput.path || '', createInput.content)
+              const createInput = toolMessage.input as { path?: string; content: string; sourceId?: string }
+              result = await createFile(createInput.path || '', createInput.content, createInput.sourceId)
               await this.indexer.buildIndex()
               this.searcher.rebuild(this.indexer.getDocs())
               break
@@ -555,7 +555,7 @@ export class BridgeClient {
             const path = params.path || `BuildFlow/Inbox/${new Date().toISOString().split('T')[0]}-note.md`
             const frontmatter = `---\ncreated: ${new Date().toISOString()}\nsource: buildflow\ntype: note\n---\n\n`
             const fullContent = frontmatter + content
-            result = await createFile(path, fullContent)
+            result = await createFile(path, fullContent, typeof params.sourceId === 'string' ? params.sourceId : undefined)
             await this.indexer.buildIndex()
             this.searcher = new VaultSearcher(this.indexer.getDocs())
           } catch (err) {
@@ -572,7 +572,7 @@ export class BridgeClient {
             break
           }
           try {
-            result = await appendFile(path, content)
+            result = await appendFile(path, content, typeof params.sourceId === 'string' ? params.sourceId : undefined)
             await this.indexer.buildIndex()
             this.searcher = new VaultSearcher(this.indexer.getDocs())
           } catch (err) {

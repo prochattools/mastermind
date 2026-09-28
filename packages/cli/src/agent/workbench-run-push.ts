@@ -37,6 +37,16 @@ function remoteBranchHead(sourceRoot: string, remote: string, branch: string): s
   return typeof hash === 'string' && FULL_COMMIT.test(hash) ? hash : null
 }
 
+function exactPushUrl(sourceRoot: string, remote: string): string {
+  const urls = git(sourceRoot, ['remote', 'get-url', '--push', '--all', remote]).split(/\r?\n/).filter(Boolean)
+  if (urls.length !== 1) throw new Error('The authorized remote must have exactly one push destination.')
+  return urls[0]!
+}
+
+export function remoteBranchHeadForPush(sourceRoot: string, remote: string, branch: string): string | null {
+  return remoteBranchHead(sourceRoot, exactPushUrl(sourceRoot, remote), branch)
+}
+
 function isAncestor(sourceRoot: string, ancestor: string, descendant: string): boolean {
   try {
     git(sourceRoot, ['merge-base', '--is-ancestor', ancestor, descendant])
@@ -70,13 +80,13 @@ export async function pushCompletedWorkbenchRun(params: {
 
   let currentBranch: string
   let currentHead: string
+  let pushUrl: string
   let configuredPushUrlHash: string
   try {
     currentBranch = git(params.sourceRoot, ['branch', '--show-current'])
     currentHead = git(params.sourceRoot, ['rev-parse', 'HEAD'])
-    const pushUrls = git(params.sourceRoot, ['remote', 'get-url', '--push', '--all', authority.remote]).split(/\r?\n/).filter(Boolean)
-    if (pushUrls.length !== 1) return block('The authorized remote must resolve to exactly one push destination.')
-    configuredPushUrlHash = crypto.createHash('sha256').update(pushUrls[0], 'utf8').digest('hex')
+    pushUrl = exactPushUrl(params.sourceRoot, authority.remote)
+    configuredPushUrlHash = crypto.createHash('sha256').update(pushUrl, 'utf8').digest('hex')
   } catch {
     return block('The authorized branch or remote is no longer available in this repository.')
   }
@@ -130,7 +140,7 @@ export async function pushCompletedWorkbenchRun(params: {
 
   let remoteHead: string | null
   try {
-    remoteHead = remoteBranchHead(params.sourceRoot, authority.remote, authority.branch)
+    remoteHead = remoteBranchHead(params.sourceRoot, pushUrl, authority.branch)
   } catch {
     return { status: 'failed', message: 'The authorized remote could not be checked; nothing was pushed.', remote: authority.remote, branch: authority.branch, commitHash: currentHead }
   }
@@ -156,7 +166,7 @@ export async function pushCompletedWorkbenchRun(params: {
     governedPush: true
   })
   const verifiedHead = pushed.status === 'completed'
-    ? (() => { try { return remoteBranchHead(params.sourceRoot, authority.remote, authority.branch) } catch { return null } })()
+    ? (() => { try { return remoteBranchHead(params.sourceRoot, pushUrl, authority.branch) } catch { return null } })()
     : null
   if (pushed.status !== 'completed' || verifiedHead !== currentHead) {
     const message = pushed.status !== 'completed'

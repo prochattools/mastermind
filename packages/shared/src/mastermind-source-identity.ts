@@ -66,6 +66,7 @@ export function createSourceIdentityResolver(
   return (input: string, available: readonly SourceIdentity[] = []): SourceIdentityResolution => {
     const candidates = available.filter((identity) => matches(input, identity))
     if (candidates.length > 1) return { status: 'ambiguous', input, candidates }
+    if (candidates.length === 1) return { status: 'canonical', identity: candidates[0] }
     const aliasMatches = mappings.filter(({ alias }) =>
       normalize(input) === normalize(alias.legacyId) || normalize(input) === normalize(alias.legacyLabel) ||
       normalize(input) === normalize(alias.canonicalId) || normalize(input) === normalize(alias.canonicalLabel)
@@ -78,10 +79,7 @@ export function createSourceIdentityResolver(
       }
     }
     const match = aliasMatches[0]
-    if (!match) {
-      if (candidates.length === 1) return { status: 'canonical', identity: candidates[0] }
-      return { status: 'unknown', input }
-    }
+    if (!match) return { status: 'unknown', input }
     if (normalize(input) === normalize(match.alias.canonicalId) || normalize(input) === normalize(match.alias.canonicalLabel)) {
       return { status: 'canonical', identity: match.canonical }
     }

@@ -12,10 +12,10 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/bridge ./packages/bridge
 COPY packages/shared ./packages/shared
 
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
+RUN npm install -g pnpm@10.33.0 && npm_config_pm_on_fail=ignore pnpm install --frozen-lockfile
 
-RUN pnpm --dir packages/shared build
-RUN pnpm --dir packages/bridge build
+RUN npm_config_pm_on_fail=ignore pnpm --dir packages/shared build
+RUN npm_config_pm_on_fail=ignore pnpm --dir packages/bridge build
 
 # Build stage 2: web
 FROM node:20-alpine AS web-builder
@@ -30,13 +30,13 @@ COPY packages/shared ./packages/shared
 COPY packages/cli ./packages/cli
 COPY packages/bridge ./packages/bridge
 
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
+RUN npm install -g pnpm@10.33.0 && npm_config_pm_on_fail=ignore pnpm install --frozen-lockfile
 
 WORKDIR /app/apps/web
 # Generate Prisma client
-RUN pnpm exec prisma generate
+RUN npm_config_pm_on_fail=ignore pnpm exec prisma generate
 # Build Next.js app
-RUN pnpm build
+RUN npm_config_pm_on_fail=ignore pnpm build
 
 # Build stage 3: proxy
 FROM node:20-alpine AS proxy-builder
@@ -48,10 +48,10 @@ RUN apk add --no-cache python3 make g++
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ ./packages/
 
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
+RUN npm install -g pnpm@10.33.0 && npm_config_pm_on_fail=ignore pnpm install --frozen-lockfile
 
 WORKDIR /app/packages/proxy
-RUN pnpm build
+RUN npm_config_pm_on_fail=ignore pnpm build
 
 # Runtime stage: production topology
 FROM node:20-alpine
@@ -74,7 +74,7 @@ COPY packages/shared/package.json ./packages/shared/package.json
 COPY apps/web/package.json ./apps/web/package.json
 
 # Install pnpm and dependencies (all deps needed by all packages)
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
+RUN npm install -g pnpm@10.33.0 && npm_config_pm_on_fail=ignore pnpm install --frozen-lockfile
 
 # Copy relay artifacts
 COPY --from=relay-builder /app/packages/bridge/dist ./packages/bridge/dist

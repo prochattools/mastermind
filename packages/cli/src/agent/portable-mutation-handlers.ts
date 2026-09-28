@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getSourcesSafe, getWriteMode, isSourcePathAvailable, loadConfig, resolveConfiguredSourceId } from './config'
 import type { AutonomyDecisionEvidenceReference } from '@mastermind/shared'
-import { buildWriteConfirmationToken, hasValidWriteConfirmation, normalizeRepoRelativePath, validateWriteTarget, type WriteChangeType } from './safe-access'
+import { buildWriteConfirmationToken, hasValidWriteConfirmation, normalizeRepoRelativePath, resolvePathWithinRootAfterSymlinks, validateWriteTarget, type WriteChangeType } from './safe-access'
 import { getAllowedCommandKinds, runSafeCommand, type SafeCommandRequest, type SafeCommandResult } from './command-runner'
 import { classifyParsedRunCommandRequest, parseRunCommandRouteRequest, toSafeCommandRequest } from './run-command-request'
 import { executeWithWorkbenchAdmission, type WorkbenchAdmissionOptions } from './workbench-admission-orchestrator'
@@ -103,7 +103,7 @@ const ACTION_DIRECT_FILE_CHANGE_TYPES = new Set([
   'create', 'overwrite', 'patch', 'append', 'delete_file', 'delete_directory', 'move', 'rename', 'mkdir', 'rmdir'
 ])
 
-function directMutationTargetPaths(body: Payload, changeType: string): string[] | undefined {
+function directMutationTargetPaths(body: Payload, changeType: string, sourceRoot: string): string[] | undefined {
   const primaryPath = typeof body.path === 'string'
     ? body.path
     : typeof body.from === 'string' ? body.from : undefined
@@ -113,7 +113,17 @@ function directMutationTargetPaths(body: Payload, changeType: string): string[] 
   if (rawPaths.some(value => typeof value !== 'string' || !value.trim())) return undefined
   const normalizedPaths = rawPaths.map(value => path.posix.normalize(normalizeRepoRelativePath(value!)))
   if (normalizedPaths.some(value => value === '..' || value.startsWith('../'))) return undefined
-  return Array.from(new Set(normalizedPaths))
+  const canonicalRoot = fs.realpathSync(sourceRoot)
+  const canonicalPaths = normalizedPaths.flatMap(relativePath => {
+    const canonical = resolvePathWithinRootAfterSymlinks(sourceRoot, path.resolve(sourceRoot, relativePath))
+    if (!canonical) return []
+    return [path.relative(canonicalRoot, canonical).split(path.sep).join('/')]
+  })
+  if (canonicalPaths.some(value => value === '..' || value.startsWith('../'))) return undefined
+  // Check both the requested name and the resolved file. A tracked in-repo
+  // symlink can otherwise make a clean alias hide a dirty target from the
+  // per-target Git cleanliness guard.
+  return Array.from(new Set([...normalizedPaths, ...canonicalPaths]))
 }
 
 function requireBrokerMutationAuthorization(
@@ -128,9 +138,9 @@ function requireBrokerMutationAuthorization(
     && ACTION_DIRECT_FILE_CHANGE_TYPES.has(changeType)
   let targetPathsClean = false
   if (actionDirectFileMutation) {
-    const targetPaths = directMutationTargetPaths(body, changeType)
+    const source = requireEnabledSource(sourceId)
+    const targetPaths = directMutationTargetPaths(body, changeType, source.path)
     if (targetPaths) {
-      const source = requireEnabledSource(sourceId)
       try {
         assertCleanPacketPaths(source.path, targetPaths, false, {
           subject: 'Mutation target paths',
@@ -613,21 +623,23 @@ function validationFailure(statusCode: number, sourceId: string, changeType: str
   }
 }
 
-function confirmationRequired(sourceId: string, changeType: 'delete_directory', requestedPath: string, normalizedPath: string): RouteResult {
+function confirmationRequired(sourceId: string, changeType: 'delete_directory' | 'move' | 'rename', requestedPath: string, normalizedPath: string, toPath?: string): RouteResult {
+  const isMove = changeType === 'move' || changeType === 'rename'
   return {
     statusCode: 403,
     body: {
       status: 'needs_confirmation', code: 'REQUIRES_EXPLICIT_CONFIRMATION', sourceId, operation: changeType,
       requestedPath, normalizedPath,
-      reason: 'recursive_delete_requires_confirmation',
-      summary: 'This deletes a directory and its contents.',
+      ...(isMove && toPath ? { toPath } : {}),
+      reason: isMove ? 'protected_descendant_move_requires_confirmation' : 'recursive_delete_requires_confirmation',
+      summary: isMove ? 'This moves a directory containing files that require explicit confirmation.' : 'This deletes a directory and its contents.',
       requiresConfirmation: true,
-      confirmationToken: buildWriteConfirmationToken(sourceId, changeType, normalizedPath)
+      confirmationToken: buildWriteConfirmationToken(sourceId, changeType, normalizedPath, toPath)
     }
   }
 }
 
-function findProtectedDirectoryDescendant(sourceRoot: string, sourceId: string, directoryRelativePath: string): { path: string; error: NonNullable<Extract<ReturnType<typeof validateWriteTarget>, { ok: false }>['error']>; policy: Extract<ReturnType<typeof validateWriteTarget>, { ok: false }>['policy'] } | undefined {
+function findProtectedDirectoryDescendant(sourceRoot: string, sourceId: string, directoryRelativePath: string, confirmedByUser = true): { path: string; error: NonNullable<Extract<ReturnType<typeof validateWriteTarget>, { ok: false }>['error']>; policy: Extract<ReturnType<typeof validateWriteTarget>, { ok: false }>['policy'] } | undefined {
   const directoryPath = path.resolve(sourceRoot, directoryRelativePath)
   for (const entry of fs.readdirSync(directoryPath, { withFileTypes: true })) {
     const relativePath = path.posix.join(directoryRelativePath.replace(/\\/g, '/'), entry.name)
@@ -636,13 +648,13 @@ function findProtectedDirectoryDescendant(sourceRoot: string, sourceId: string, 
       requestedPath: relativePath,
       changeType: 'delete_file',
       sourceRoot,
-      // One explicit directory-delete confirmation covers its contents; this
-      // flag is only for evaluating path protections during the bounded scan.
-      confirmedByUser: true
+      // The caller passes true only when the whole directory operation is
+      // already covered by an explicit confirmation.
+      confirmedByUser
     })
     if (validation.ok === false) return { path: relativePath, error: validation.error, policy: validation.policy }
     if (entry.isDirectory()) {
-      const nested = findProtectedDirectoryDescendant(sourceRoot, sourceId, relativePath)
+      const nested = findProtectedDirectoryDescendant(sourceRoot, sourceId, relativePath, confirmedByUser)
       if (nested) return nested
     }
   }
@@ -673,7 +685,13 @@ function executeWorkbenchFileChangeMutationInternal(body: Payload, context: Port
     toPath: typeof body.to === 'string' ? body.to : undefined,
     ...confirmation
   })
-  if (validation.ok === false) return validationFailure(403, sourceId, changeType, validation)
+  if (validation.ok === false) {
+    const destinationPath = typeof body.to === 'string' ? normalizeRepoRelativePath(body.to) : undefined
+    if ((changeType === 'move' || changeType === 'rename') && validation.error.requiresConfirmation && destinationPath) {
+      return confirmationRequired(sourceId, changeType, relPath, validation.normalizedPath, destinationPath)
+    }
+    return validationFailure(403, sourceId, changeType, validation)
+  }
 
   if (changeType === 'create' || changeType === 'overwrite') {
     if (typeof content !== 'string') return { statusCode: 400, body: { error: 'Path and content required' } }
@@ -760,10 +778,25 @@ function executeWorkbenchFileChangeMutationInternal(body: Payload, context: Port
   const to = typeof body.to === 'string' ? body.to : ''
   if (!to) return { statusCode: 400, body: { error: 'From and to required' } }
   if (!fs.existsSync(validation.fullPath)) return { statusCode: 404, body: { error: 'Source path not found' } }
+  const normalizedTarget = normalizeRepoRelativePath(to)
+  const target = path.resolve(path.join(source.path, normalizedTarget))
+  const targetRelative = path.relative(path.resolve(source.path), target)
+  if (!normalizedTarget || targetRelative === '..' || targetRelative.startsWith(`..${path.sep}`) || path.isAbsolute(targetRelative)) return { statusCode: 403, body: { error: 'Target path blocked' } }
+  if (fs.existsSync(target) && body.overwrite !== true) return { statusCode: 409, body: { error: 'Target already exists' } }
+  const moveConfirmed = hasValidWriteConfirmation({
+    sourceId,
+    changeType: changeType === 'rename' ? 'rename' : 'move',
+    normalizedPath: validation.normalizedPath,
+    toPath: normalizedTarget,
+    ...confirmation
+  })
   const sourceIsDirectory = fs.statSync(validation.fullPath).isDirectory()
   if (sourceIsDirectory) {
-    const protectedDescendant = findProtectedDirectoryDescendant(source.path, sourceId, validation.normalizedPath)
+    const protectedDescendant = findProtectedDirectoryDescendant(source.path, sourceId, validation.normalizedPath, moveConfirmed)
     if (protectedDescendant) {
+      if (protectedDescendant.error.requiresConfirmation && !moveConfirmed) {
+        return confirmationRequired(sourceId, changeType === 'rename' ? 'rename' : 'move', relPath, validation.normalizedPath, normalizedTarget)
+      }
       return {
         statusCode: 403,
         body: {
@@ -775,11 +808,6 @@ function executeWorkbenchFileChangeMutationInternal(body: Payload, context: Port
       }
     }
   }
-  const normalizedTarget = normalizeRepoRelativePath(to)
-  const target = path.resolve(path.join(source.path, normalizedTarget))
-  const targetRelative = path.relative(path.resolve(source.path), target)
-  if (!normalizedTarget || targetRelative === '..' || targetRelative.startsWith(`..${path.sep}`) || path.isAbsolute(targetRelative)) return { statusCode: 403, body: { error: 'Target path blocked' } }
-  if (fs.existsSync(target) && body.overwrite !== true) return { statusCode: 409, body: { error: 'Target already exists' } }
   if (dryRun) {
     return { statusCode: 200, body: { status: 'moved', sourceId, from: relPath, to: normalizedTarget, verified: false, sourceExistsAfter: true, targetExistsAfter: false, dryRun: true, preflight: true } }
   }

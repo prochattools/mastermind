@@ -233,6 +233,21 @@ test('direct file mutations isolate dirty targets without requiring a freshness 
     assert.equal(fs.readFileSync(untrackedTarget, 'utf8'), 'untracked target\n')
   }))
 
+  await t.test('tracked in-repository symlink cannot hide a dirty target from overwrite isolation', () => withFixture(fixture => {
+    const aliasPath = path.join(fixture.sourceRoot, 'docs', 'product', 'target-alias.md')
+    fs.symlinkSync('target.md', aliasPath, 'file')
+    execFileSync('git', ['add', '--', 'docs/product/target-alias.md'], { cwd: fixture.sourceRoot })
+    execFileSync('git', ['commit', '-qm', 'fixture: tracked target alias'], { cwd: fixture.sourceRoot })
+    fixture.writeIndexRevision(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fixture.sourceRoot, encoding: 'utf8' }).trim())
+    fs.writeFileSync(fixture.trackedTarget, 'owner dirty target\n', 'utf8')
+
+    assertTargetIsolationBlock(() => mutate(fixture, 'overwrite', {
+      path: 'docs/product/target-alias.md',
+      content: 'must not replace owner work\n'
+    }))
+    assert.equal(fs.readFileSync(fixture.trackedTarget, 'utf8'), 'owner dirty target\n')
+  }))
+
   await t.test('ignored existing target blocks patch and overwrite', () => withFixture(fixture => {
     const ignoredTarget = path.join(fixture.sourceRoot, 'docs', 'product', 'ignored.md')
     fs.writeFileSync(path.join(fixture.sourceRoot, '.gitignore'), 'docs/product/ignored.md\n', 'utf8')
@@ -272,6 +287,75 @@ test('direct file mutations isolate dirty targets without requiring a freshness 
     assert.equal((result.body as { protectedPath?: string }).protectedPath, 'src/protected-catalog/secrets')
     assert.equal(fs.existsSync(path.join(fixture.sourceRoot, 'src', 'protected-catalog', 'secrets', 'example.txt')), true)
     assert.equal(fs.existsSync(path.join(fixture.sourceRoot, 'src', 'archive', 'protected-catalog')), false)
+  }))
+
+  await t.test('moving a directory with Prisma migrations requires explicit confirmation', () => withFixture(fixture => {
+    const migrationPath = path.join(fixture.sourceRoot, 'prisma', 'migrations', '001_init', 'migration.sql')
+    fs.mkdirSync(path.dirname(migrationPath), { recursive: true })
+    fs.writeFileSync(migrationPath, 'CREATE TABLE fixture (id integer);\n', 'utf8')
+    execFileSync('git', ['add', '--', 'prisma/migrations/001_init/migration.sql'], { cwd: fixture.sourceRoot })
+    execFileSync('git', ['commit', '-qm', 'fixture: tracked Prisma migration'], { cwd: fixture.sourceRoot })
+    fixture.writeIndexRevision(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fixture.sourceRoot, encoding: 'utf8' }).trim())
+
+    const request = { from: 'prisma', to: 'archive-prisma', createParents: true }
+    const needsConfirmation = mutate(fixture, 'move', request)
+    assert.equal(needsConfirmation.statusCode, 403)
+    assert.equal(needsConfirmation.body.status, 'needs_confirmation', JSON.stringify(needsConfirmation.body))
+    assert.equal(needsConfirmation.body.requiresConfirmation, true)
+    assert.equal(fs.existsSync(migrationPath), true)
+    assert.equal(fs.existsSync(path.join(fixture.sourceRoot, 'archive-prisma')), false)
+
+    const confirmed = mutate(fixture, 'move', { ...request, confirmationToken: needsConfirmation.body.confirmationToken })
+    assert.equal(confirmed.statusCode, 200)
+    assert.equal(fs.existsSync(path.join(fixture.sourceRoot, 'archive-prisma', 'migrations', '001_init', 'migration.sql')), true)
+  }))
+
+  await t.test('moving a clean directory over the Prisma migrations directory requires explicit confirmation', () => withFixture(fixture => {
+    const candidatePath = path.join(fixture.sourceRoot, 'src', 'migration-candidate', 'seed.txt')
+    const migrationsPath = path.join(fixture.sourceRoot, 'prisma', 'migrations')
+    fs.mkdirSync(path.dirname(candidatePath), { recursive: true })
+    fs.writeFileSync(candidatePath, 'candidate migration content\n', 'utf8')
+    execFileSync('git', ['add', '--', 'src/migration-candidate/seed.txt'], { cwd: fixture.sourceRoot })
+    execFileSync('git', ['commit', '-qm', 'fixture: clean migration candidate'], { cwd: fixture.sourceRoot })
+    fixture.writeIndexRevision(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fixture.sourceRoot, encoding: 'utf8' }).trim())
+    fs.mkdirSync(migrationsPath, { recursive: true })
+
+    const request = { from: 'src/migration-candidate', to: 'prisma/migrations', overwrite: true }
+    const needsConfirmation = mutate(fixture, 'move', request)
+    assert.equal(needsConfirmation.statusCode, 403)
+    assert.equal(needsConfirmation.body.status, 'needs_confirmation', JSON.stringify(needsConfirmation.body))
+    assert.equal(needsConfirmation.body.requiresConfirmation, true)
+    assert.equal(fs.existsSync(candidatePath), true)
+    assert.equal(fs.readdirSync(migrationsPath).length, 0)
+
+    const confirmed = mutate(fixture, 'move', { ...request, confirmationToken: needsConfirmation.body.confirmationToken })
+    assert.equal(confirmed.statusCode, 200)
+    assert.equal(fs.existsSync(candidatePath), false)
+    assert.equal(fs.readFileSync(path.join(migrationsPath, 'seed.txt'), 'utf8'), 'candidate migration content\n')
+  }))
+
+  await t.test('renaming a clean directory over the Prisma migrations directory accepts its exact confirmation', () => withFixture(fixture => {
+    const candidatePath = path.join(fixture.sourceRoot, 'src', 'migration-candidate', 'seed.txt')
+    const migrationsPath = path.join(fixture.sourceRoot, 'prisma', 'migrations')
+    fs.mkdirSync(path.dirname(candidatePath), { recursive: true })
+    fs.writeFileSync(candidatePath, 'candidate migration content\n', 'utf8')
+    execFileSync('git', ['add', '--', 'src/migration-candidate/seed.txt'], { cwd: fixture.sourceRoot })
+    execFileSync('git', ['commit', '-qm', 'fixture: clean migration candidate'], { cwd: fixture.sourceRoot })
+    fixture.writeIndexRevision(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fixture.sourceRoot, encoding: 'utf8' }).trim())
+    fs.mkdirSync(migrationsPath, { recursive: true })
+
+    const request = { from: 'src/migration-candidate', to: 'prisma/migrations', overwrite: true }
+    const needsConfirmation = mutate(fixture, 'rename', request)
+    assert.equal(needsConfirmation.statusCode, 403)
+    assert.equal(needsConfirmation.body.status, 'needs_confirmation', JSON.stringify(needsConfirmation.body))
+    assert.equal(needsConfirmation.body.requiresConfirmation, true)
+    assert.equal(fs.existsSync(candidatePath), true)
+    assert.equal(fs.readdirSync(migrationsPath).length, 0)
+
+    const confirmed = mutate(fixture, 'rename', { ...request, confirmationToken: needsConfirmation.body.confirmationToken })
+    assert.equal(confirmed.statusCode, 200)
+    assert.equal(fs.existsSync(candidatePath), false)
+    assert.equal(fs.readFileSync(path.join(migrationsPath, 'seed.txt'), 'utf8'), 'candidate migration content\n')
   }))
 
   await t.test('renaming a tracked directory preserves nested project files', () => withFixture(fixture => {

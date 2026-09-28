@@ -2231,9 +2231,9 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
   })
 
   // Create endpoint
-  fastify.post<{ Body: { path?: string; content: string } }>('/api/create', async (request, reply) => {
+  fastify.post<{ Body: { sourceId?: string; path?: string; content: string } }>('/api/create', async (request, reply) => {
     try {
-      let { path, content } = request.body
+      let { sourceId, path, content } = request.body
 
       // Generate path if not provided
       if (!path) {
@@ -2246,7 +2246,7 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
       const frontmatter = `---\ncreated: ${new Date().toISOString()}\nsource: buildflow\ntype: plan\n---\n\n`
       const fullContent = frontmatter + content
 
-      const result = await createFile(path, fullContent)
+      const result = await createFile(path, fullContent, sourceId)
       await indexer.buildIndex()
       searcher = new VaultSearcher(indexer.getDocs())
 

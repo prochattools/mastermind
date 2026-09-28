@@ -245,7 +245,7 @@ const SAFE_WRITE_ROOTS = [
   '.buildflow'
 ]
 
-const CONFIRMATION_REQUIRED_GLOBS = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', '.github/**', 'LICENSE']
+const CONFIRMATION_REQUIRED_GLOBS = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', '.github/**', 'LICENSE', 'prisma/migrations', 'prisma/migrations/**']
 const BLOCKED_CONTENT_PATTERNS = [
   ['BEGIN RSA PRIVATE', ' KEY'].join(''),
   ['BEGIN OPENSSH PRIVATE', ' KEY'].join(''),

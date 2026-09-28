@@ -63,12 +63,13 @@ async function resolveSafeWritePath(relativePath: string, sourceId?: string): Pr
     return resolveAndValidateCanonicalPath(source.path, normalized, 'write')
   }
 
+  const matchingSources: typeof sources = []
   for (const source of sources) {
     const candidate = path.resolve(source.path, normalized)
     if (!isWithinRoot(candidate, path.resolve(source.path))) continue
     try {
       fs.lstatSync(candidate)
-      return resolveAndValidateCanonicalPath(source.path, normalized, 'write')
+      matchingSources.push(source)
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
       if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
@@ -76,7 +77,10 @@ async function resolveSafeWritePath(relativePath: string, sourceId?: string): Pr
   }
 
   if (sources.length === 0) return resolveAndValidateCanonicalPath(getVaultPath(), normalized, 'write')
-  return resolveAndValidateCanonicalPath(sources[0].path, normalized, 'write')
+  if (matchingSources.length === 1) return resolveAndValidateCanonicalPath(matchingSources[0]!.path, normalized, 'write')
+  if (matchingSources.length > 1) throw new Error('Write destination is ambiguous across enabled repositories; provide an explicit sourceId.')
+  if (sources.length === 1) return resolveAndValidateCanonicalPath(sources[0]!.path, normalized, 'write')
+  throw new Error('Creating a file requires an explicit sourceId when multiple repositories are enabled.')
 }
 
 async function resolveAndValidateCanonicalPath(root: string, normalized: string, access: 'read' | 'write'): Promise<string> {
@@ -185,14 +189,14 @@ export async function readFile(relativePath: string, sourceId?: string): Promise
   }
 }
 
-export async function createFile(relativePath: string, content: string): Promise<{ path: string; created: boolean } & ReturnType<typeof verifyWrittenFile>> {
+export async function createFile(relativePath: string, content: string, sourceId?: string): Promise<{ path: string; created: boolean } & ReturnType<typeof verifyWrittenFile>> {
   const validation = validateWritePath(relativePath)
   if (!validation.valid) {
     throw new Error(validation.error)
   }
 
   try {
-    const fullPath = await resolveSafeWritePath(relativePath)
+    const fullPath = await resolveSafeWritePath(relativePath, sourceId)
 
     // Check if file exists
     if (fs.existsSync(fullPath)) {
@@ -277,14 +281,14 @@ export async function createInboxNote(relativePath: string, content: string, sou
   }
 }
 
-export async function appendFile(relativePath: string, content: string): Promise<{ path: string; appended: boolean } & ReturnType<typeof verifyWrittenFile>> {
+export async function appendFile(relativePath: string, content: string, sourceId?: string): Promise<{ path: string; appended: boolean } & ReturnType<typeof verifyWrittenFile>> {
   const validation = validateWritePath(relativePath)
   if (!validation.valid) {
     throw new Error(validation.error)
   }
 
   try {
-    const fullPath = await resolveSafeWritePath(relativePath)
+    const fullPath = await resolveSafeWritePath(relativePath, sourceId)
 
     // Check if file exists
     if (!fs.existsSync(fullPath)) {

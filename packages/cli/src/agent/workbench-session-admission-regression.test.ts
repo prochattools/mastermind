@@ -3,14 +3,16 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
-import { dispatchPortableOperation } from '../../../../apps/web/src/lib/actions/portable-operation-dispatcher'
-import { createNativeIngress } from '../../../../scripts/native-http-ingress'
+import test, { after } from 'node:test'
+import type * as NativeIngressModule from '../../../../scripts/native-http-ingress'
 import type { CodexDelegationAdapter } from './external-delegation-adapter'
+
+const sharedJobStoreConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-session-regression-job-store-'))
+after(() => fs.rmSync(sharedJobStoreConfigDir, { recursive: true, force: true }))
 
 test('production host preserves read-to-command session authority across runtimes and recovery', async () => {
   const priorConfigDir = process.env.WORKBENCH_CONFIG_DIR
-  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-session-regression-config-'))
+  const configDir = sharedJobStoreConfigDir
   const sourceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-session-regression-source-'))
   const explicitSourceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-session-regression-explicit-source-'))
   const focusedWorkspacePath = path.join(configDir, 'focused-workspace.json')
@@ -21,6 +23,8 @@ test('production host preserves read-to-command session authority across runtime
   process.env.WORKBENCH_FOCUSED_WORKSPACE_PATH = focusedWorkspacePath
 
   try {
+    const { dispatchPortableOperation } = await import('../../../../apps/web/src/lib/actions/portable-operation-dispatcher')
+    await import('../../../../scripts/native-http-ingress')
     execFileSync('git', ['init', '-q'], { cwd: sourceRoot })
     execFileSync('git', ['config', 'user.email', 'session-regression@example.invalid'], { cwd: sourceRoot })
     execFileSync('git', ['config', 'user.name', 'Session Regression'], { cwd: sourceRoot })
@@ -63,11 +67,15 @@ test('production host preserves read-to-command session authority across runtime
     assert.ok(readHandler, 'readWorkbenchContext handler must be available')
     assert.ok(commandHandler, 'runWorkbenchCommand handler must be available')
 
-    const read = await readHandler!({ mode: 'list_files', sourceId, limit: 1 }, { sourceId, requestId: 'session-regression-read' }) as Record<string, unknown>
+    const read = await readHandler!({ mode: 'list_files', sourceId, limit: 1, sessionBootstrap: true }, { sourceId, requestId: 'session-regression-read' }) as Record<string, unknown>
     const workbenchRun = read.workbenchRun as { sessionId?: unknown }
     assert.equal(typeof workbenchRun.sessionId, 'string')
     const sessionId = workbenchRun.sessionId as string
     assert.equal((read.workbenchRun as { sourceId?: unknown }).sourceId, sourceId)
+    const { getWorkbenchSession: getCreatedWorkbenchSession } = await import('./workbench-session-store')
+    const createdSession = getCreatedWorkbenchSession(sessionId, sessionOptions)
+    assert.ok(createdSession && !('ok' in createdSession), JSON.stringify(createdSession))
+    assert.equal(createdSession.status, 'active')
 
     const command = (commandKind: string, requestId: string) => commandHandler!({
       version: 2,
@@ -99,7 +107,7 @@ test('production host preserves read-to-command session authority across runtime
       assert.deepEqual(session.lockedSourceIds, [sourceId])
     }
 
-    const explicitRead = await readHandler!({ mode: 'list_files', sourceId: explicitSourceId, limit: 1 }, { sourceId: explicitSourceId, requestId: 'session-regression-explicit-read' }) as Record<string, unknown>
+    const explicitRead = await readHandler!({ mode: 'list_files', sourceId: explicitSourceId, limit: 1, sessionBootstrap: true }, { sourceId: explicitSourceId, requestId: 'session-regression-explicit-read' }) as Record<string, unknown>
     const explicitRun = explicitRead.workbenchRun as { sessionId?: unknown; sourceId?: unknown }
     assert.equal(explicitRun.sourceId, explicitSourceId)
     assert.equal(typeof explicitRun.sessionId, 'string')
@@ -153,7 +161,7 @@ test('production host preserves read-to-command session authority across runtime
 
     const { updateAgentJob } = await import('./agent-jobs')
     updateAgentJob((read.workbenchRun as { runId: string }).runId, { status: 'paused' })
-    const recoveredRead = await readHandler!({ mode: 'list_files', sourceId, limit: 1 }, { sourceId, requestId: 'session-regression-recovery-read' }) as Record<string, unknown>
+    const recoveredRead = await readHandler!({ mode: 'list_files', sourceId, limit: 1, sessionBootstrap: true }, { sourceId, requestId: 'session-regression-recovery-read' }) as Record<string, unknown>
     const recoveredRun = recoveredRead.workbenchRun as { sessionId?: unknown; runId?: unknown }
     assert.equal(typeof recoveredRun.sessionId, 'string')
     assert.notEqual(recoveredRun.sessionId, sessionId)
@@ -182,8 +190,9 @@ test('production host preserves read-to-command session authority across runtime
         console.log(JSON.stringify(result))
       })()
     `
-    const childOutput = execFileSync(path.join(process.cwd(), 'packages/cli/node_modules/.bin/tsx'), ['-e', childScript], {
-      cwd: process.cwd(),
+    const repositoryRoot = path.resolve(__dirname, '../../../..')
+    const childOutput = execFileSync(path.resolve(__dirname, '../../node_modules/.bin/tsx'), ['-e', childScript], {
+      cwd: repositoryRoot,
       env: { ...process.env, WORKBENCH_CONFIG_DIR: configDir, WORKBENCH_FOCUSED_WORKSPACE_PATH: focusedWorkspacePath, WORKBENCH_SESSION_SOURCE_ID: sourceId, WORKBENCH_SESSION_ID: recoveredRun.sessionId as string },
       encoding: 'utf8'
     }).trim()
@@ -194,7 +203,6 @@ test('production host preserves read-to-command session authority across runtime
     else process.env.WORKBENCH_CONFIG_DIR = priorConfigDir
     if (priorFocusedWorkspacePath === undefined) delete process.env.WORKBENCH_FOCUSED_WORKSPACE_PATH
     else process.env.WORKBENCH_FOCUSED_WORKSPACE_PATH = priorFocusedWorkspacePath
-    fs.rmSync(configDir, { recursive: true, force: true })
     fs.rmSync(sourceRoot, { recursive: true, force: true })
     fs.rmSync(explicitSourceRoot, { recursive: true, force: true })
   }
@@ -205,10 +213,11 @@ test('native ingress preserves the public v2 command contract and error classes'
   const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-native-contract-config-'))
   const sourceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-native-contract-source-'))
   const sourceId = 'fixture-native-contract'
-  let ingress: ReturnType<typeof createNativeIngress> | undefined
+  let ingress: ReturnType<typeof NativeIngressModule.createNativeIngress> | undefined
   process.env.WORKBENCH_CONFIG_DIR = configDir
 
   try {
+    const { createNativeIngress } = await import('../../../../scripts/native-http-ingress')
     execFileSync('git', ['init', '-q'], { cwd: sourceRoot })
     execFileSync('git', ['config', 'user.email', 'native-contract@example.invalid'], { cwd: sourceRoot })
     execFileSync('git', ['config', 'user.name', 'Native Contract Regression'], { cwd: sourceRoot })
@@ -258,7 +267,7 @@ test('native ingress preserves the public v2 command contract and error classes'
       return { status: response.status, json }
     }
 
-    const read = await request('/api/actions/read-context', { mode: 'list_files', sourceId, limit: 1 })
+    const read = await request('/api/actions/read-context', { mode: 'list_files', sourceId, limit: 1, sessionBootstrap: true })
     assert.equal(read.status, 200)
     const workbenchRun = read.json.workbenchRun as { sessionId?: unknown }
     assert.equal(typeof workbenchRun.sessionId, 'string')
@@ -373,9 +382,11 @@ test('fresh create_run creates a new governed goal instead of resuming historica
       goal: 'Fresh governed goal one.',
       goalDispatch
     }, { sourceId, requestId: 'fresh-goal-one' }) as Record<string, unknown>
-    const firstRun = first.run as { id: string }
+    const firstRun = first.run as { id: string; roadmapPhases: Array<{ tasks: Array<{ id: string }> }>; activeTaskId?: string }
     assert.equal(first.status, 'queued')
     assert.equal(typeof firstRun.id, 'string')
+    assert.equal(firstRun.roadmapPhases.flatMap(phase => phase.tasks).length, 1)
+    assert.equal(firstRun.activeTaskId, 'task-bounded-dispatch')
     assert.equal(submissions.length, 1)
     updateAgentJob(firstRun.id, { status: 'paused' })
 

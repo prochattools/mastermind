@@ -71,7 +71,7 @@ export function evaluateConnectedRepositoryPath(
   const isCredentialFile = /^(?:credentials?|secrets?|tokens?|passwords?|passwd|private[-_]?key|client[-_]?secret|service[-_]?account|api[-_]?keys?|access[-_]?tokens?|refresh[-_]?tokens?|auth[-_]?tokens?)$/i.test(basename)
     || (SECRET_DATA_FILE_EXTENSIONS.has(secretDataExtension)
       && /^(?:credentials?|secrets?|tokens?|passwords?|passwd|client[-_]?secret|service[-_]?account|api[-_]?keys?|access[-_]?tokens?|refresh[-_]?tokens?|auth[-_]?tokens?)(?:$|[._-])/i.test(secretDataStem))
-    || ['.netrc', '.npmrc', '.pypirc'].includes(lowerBasename)
+    || ['.git-credentials', '.netrc', '.npmrc', '.pypirc'].includes(lowerBasename)
     || (normalized.toLowerCase() === '.docker/config.json')
   const isPrivateSecurityPath = parts.some(part => PRIVATE_SECURITY_DIRECTORIES.has(part.toLowerCase()))
     || parts.some(part => PROTECTED_STORE_DIRECTORIES.has(part.toLowerCase()))

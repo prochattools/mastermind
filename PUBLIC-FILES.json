@@ -8,56 +8,6 @@
       "sha256": "430c661e3ed2ab6fcdb6253dddf0a76e0ad0e52681a74c5aed999ebcb96a50fd"
     },
     {
-      "path": "COMMERCIAL-LICENSING.md",
-      "bytes": 2029,
-      "sha256": "39f9dcd481659a5ede3fb591b597d54b4f6b27d5b1e31af9a8af0417a19915b8"
-    },
-    {
-      "path": "CONTRIBUTING.md",
-      "bytes": 6860,
-      "sha256": "df14fb69d993ae88a017473fac07e56352450af241c10227779858900c682b92"
-    },
-    {
-      "path": "DESIGN.md",
-      "bytes": 7857,
-      "sha256": "7692c18b4d28c2abe73da1f08c2e1bee313018ec49fa8e20bb7adb6c78f0f7d2"
-    },
-    {
-      "path": "Dockerfile",
-      "bytes": 3617,
-      "sha256": "68d0464fccc90ecb768c757e649a8696d94b9ac9aa746318a46ad7f73dfee755"
-    },
-    {
-      "path": "LICENSE",
-      "bytes": 34522,
-      "sha256": "d9cb94f418ffe75898ec5ac91dc4195d49796debd5a1dab1700c0d130464a1a9"
-    },
-    {
-      "path": "NOTICE.md",
-      "bytes": 466,
-      "sha256": "8920b1a42d04efb62c6f11ab9ac15d3a128ecbbc9f321c2209bf093df82b2a22"
-    },
-    {
-      "path": "PUBLIC-SOURCE.json",
-      "bytes": 318,
-      "sha256": "9cebc86e52e5f5345876d7266a3169636c4b07ce416bfec0feb75bb46e553517"
-    },
-    {
-      "path": "README.md",
-      "bytes": 6776,
-      "sha256": "c5da49d91e50fc87166966d4cb9dce957a5c1370cf7e127bb0a45bb972993102"
-    },
-    {
-      "path": "SECURITY.md",
-      "bytes": 1632,
-      "sha256": "5c6c020e5017808d1748913d3586ee0ae5ca7bc5ac1d28d67ed4cc585eb752ee"
-    },
-    {
-      "path": "TRADEMARKS.md",
-      "bytes": 1256,
-      "sha256": "d53240bb11ef118b41a3dbaf8c9f4c72b09316ffb3f3cac8bd24cf6c161a41be"
-    },
-    {
       "path": "apps/web/.eslintrc.json",
       "bytes": 93,
       "sha256": "4e2cc1ad20e08c35f220a04fd447155c21f61d662b7cc68298e9b186d086d623"
@@ -518,9 +468,9 @@
       "sha256": "a469c80018c8a2edc30bad19987c1b1376063885ebae2752fcbdc932638fc3dc"
     },
     {
-      "path": "apps/web/src/app/dashboard/components/WorkflowSurface.tsx",
-      "bytes": 33541,
-      "sha256": "5f7ff56a7e3e2c6c78e39342481382ad276f9710f761948f491416378c9f5428"
+      "path": "apps/web/src/app/dashboard/components/ui/classNames.ts",
+      "bytes": 116,
+      "sha256": "8c636abbb8732fb66154bf763d22482d3455a79148c6e71553b234ff73be6b7f"
     },
     {
       "path": "apps/web/src/app/dashboard/components/ui/DashboardButton.tsx",
@@ -578,9 +528,9 @@
       "sha256": "e821daeb12b938e6705b35c95972221a2223a469cc5757212f710be46c9b5f8b"
     },
     {
-      "path": "apps/web/src/app/dashboard/components/ui/classNames.ts",
-      "bytes": 116,
-      "sha256": "8c636abbb8732fb66154bf763d22482d3455a79148c6e71553b234ff73be6b7f"
+      "path": "apps/web/src/app/dashboard/components/WorkflowSurface.tsx",
+      "bytes": 33541,
+      "sha256": "5f7ff56a7e3e2c6c78e39342481382ad276f9710f761948f491416378c9f5428"
     },
     {
       "path": "apps/web/src/app/dashboard/handoffPrompts.ts",
@@ -798,19 +748,39 @@
       "sha256": "c32a18f093eafda6ffd064f81d8ac06aa55ebdb58517e23e00d3b386c403e50b"
     },
     {
+      "path": "COMMERCIAL-LICENSING.md",
+      "bytes": 2029,
+      "sha256": "39f9dcd481659a5ede3fb591b597d54b4f6b27d5b1e31af9a8af0417a19915b8"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "bytes": 6860,
+      "sha256": "df14fb69d993ae88a017473fac07e56352450af241c10227779858900c682b92"
+    },
+    {
+      "path": "DESIGN.md",
+      "bytes": 7857,
+      "sha256": "7692c18b4d28c2abe73da1f08c2e1bee313018ec49fa8e20bb7adb6c78f0f7d2"
+    },
+    {
       "path": "docker-compose.yml",
       "bytes": 1015,
       "sha256": "a5474498278fa5ccdaf3652e5aa1fbef03d82c2543aa52d3a520683eb278e4b6"
     },
     {
-      "path": "docs/CUSTOM_GPT_INSTRUCTIONS.md",
-      "bytes": 5868,
-      "sha256": "1b808795c08b50e08822c6d362d72e89d1910605ac91deb75fa66abd9df26514"
+      "path": "Dockerfile",
+      "bytes": 3910,
+      "sha256": "fad1bb97b891931f4e232244994725f07f5eaf8656bb47ba34a03d93ae6ef1a2"
     },
     {
       "path": "docs/architecture.md",
       "bytes": 3507,
       "sha256": "4412671b2b7f611e4762accc2c86c72ea423ffce87ed2d4c9c10164f60b0ee7a"
+    },
+    {
+      "path": "docs/CUSTOM_GPT_INSTRUCTIONS.md",
+      "bytes": 5868,
+      "sha256": "1b808795c08b50e08822c6d362d72e89d1910605ac91deb75fa66abd9df26514"
     },
     {
       "path": "docs/installation.md",
@@ -828,11 +798,6 @@
       "sha256": "7cfbd965f5081cfd131d8bf10ea98f7b15a778b413022ce3d3df20a56f8d930f"
     },
     {
-      "path": "docs/product/README.md",
-      "bytes": 1434,
-      "sha256": "6880394a891cc656b8b565f1e1f9914595d78d60e5f8a5082436d3b9060ba4dd"
-    },
-    {
       "path": "docs/product/chatgpt-first-workflow.md",
       "bytes": 1976,
       "sha256": "146969dc585b0ba0dda21330d088a5750ff17fd565858e738bffc48813f21f60"
@@ -848,6 +813,11 @@
       "sha256": "61bdbed9e7081cceb5c54ea60c1d7a1d81461b7fdd977f1bed5b3b717834c7ab"
     },
     {
+      "path": "docs/product/README.md",
+      "bytes": 1436,
+      "sha256": "181dbae5473ec418e49747318766273734e73cc71acbc08744cc2b0cdafcac58"
+    },
+    {
       "path": "docs/safety.md",
       "bytes": 3050,
       "sha256": "cd068ff573e23bd8dbcbe9952973d9a1fcdebf8711ae41b249932b9c72132952"
@@ -856,6 +826,16 @@
       "path": "docs/troubleshooting.md",
       "bytes": 2617,
       "sha256": "a5c7bce56f7962adf3fe1c67dad3fee77dd261e3b1f04da2361dff5e85fd201b"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 34522,
+      "sha256": "d9cb94f418ffe75898ec5ac91dc4195d49796debd5a1dab1700c0d130464a1a9"
+    },
+    {
+      "path": "NOTICE.md",
+      "bytes": 466,
+      "sha256": "8920b1a42d04efb62c6f11ab9ac15d3a128ecbbc9f321c2209bf093df82b2a22"
     },
     {
       "path": "package.json",
@@ -1004,8 +984,8 @@
     },
     {
       "path": "packages/cli/src/agent/agent-jobs-roadmap-input.test.ts",
-      "bytes": 2574,
-      "sha256": "dc0e3535e452385bb5beb3b1511c154d0641b0913f8ed0b64fa24c0d185cf7a7"
+      "bytes": 2960,
+      "sha256": "414cc06d1153e17240d607ee53a5707c0cfc7d2d16992a2461b79138d5edab46"
     },
     {
       "path": "packages/cli/src/agent/agent-jobs.ts",
@@ -1039,8 +1019,8 @@
     },
     {
       "path": "packages/cli/src/agent/bridge-client.ts",
-      "bytes": 23842,
-      "sha256": "73c9eb3ced811473eb6c51e6923f101435b2f1f046ad14cddc87869ef551c43f"
+      "bytes": 24017,
+      "sha256": "1670eff7ec3f472111d678160d2fe30197eff3b5dc521535c4cc18da8a4ed552"
     },
     {
       "path": "packages/cli/src/agent/capability-grants.ts",
@@ -1169,8 +1149,8 @@
     },
     {
       "path": "packages/cli/src/agent/direct-mutation-target-isolation.test.ts",
-      "bytes": 25115,
-      "sha256": "5c94ff9fb91dfdc059a0ef27601783fb772bcaec472a94104d9f899703e44bbf"
+      "bytes": 31039,
+      "sha256": "d41db57f4633b63795b1a51b8e4a44d3126e357ed2970f6ad8f5e6d3ce8ee496"
     },
     {
       "path": "packages/cli/src/agent/doctor-contract-fixtures.ts",
@@ -1499,8 +1479,8 @@
     },
     {
       "path": "packages/cli/src/agent/portable-mutation-handlers.ts",
-      "bytes": 87876,
-      "sha256": "01e382f41303bd445a64fc3b8cde2d1cd8c7172ff98bb62e4acf798dcf2cc220"
+      "bytes": 89737,
+      "sha256": "453d270b9974a7ff8a1ce80d7d600d9aca86a3a2a2c9df3a01a2cdb07624c01f"
     },
     {
       "path": "packages/cli/src/agent/portable-operation-errors.ts",
@@ -1509,8 +1489,8 @@
     },
     {
       "path": "packages/cli/src/agent/portable-read-handlers.ts",
-      "bytes": 47486,
-      "sha256": "54d4b25be5c2b3d2becd1b9d239b0324afe161a60696f1c5431189d6853e1606"
+      "bytes": 48210,
+      "sha256": "2ae2ad240d2b6a68199652e655ec9b9cdd54cc58052dc36864a48a983c0f8283"
     },
     {
       "path": "packages/cli/src/agent/prepare-task-context.test.ts",
@@ -1579,8 +1559,8 @@
     },
     {
       "path": "packages/cli/src/agent/safe-access.ts",
-      "bytes": 47006,
-      "sha256": "0275da52523621e1b2300025d3be0e15862c4f12aff30bd747e7b94758fe6ec5"
+      "bytes": 47051,
+      "sha256": "927bafc3e5a90a1e87ee5861b3efa6024a69ee9fb2fc95df67d8cf78d7928ef7"
     },
     {
       "path": "packages/cli/src/agent/search.ts",
@@ -1589,8 +1569,8 @@
     },
     {
       "path": "packages/cli/src/agent/server.ts",
-      "bytes": 150810,
-      "sha256": "eb3563f5cbda44595297551b3cb43aaff036f548df8727f6147617833f1ea2d4"
+      "bytes": 150849,
+      "sha256": "718fe7ed15892052e39da77abddb5eadc0a11f7510d91e37fee469ec1a53ce6a"
     },
     {
       "path": "packages/cli/src/agent/slo-health.ts",
@@ -1629,13 +1609,13 @@
     },
     {
       "path": "packages/cli/src/agent/vault-read-authority.test.ts",
-      "bytes": 7280,
-      "sha256": "993c901301c884d07841adaaa9f0279391d20d8a713831d5f050632d18d3df44"
+      "bytes": 8595,
+      "sha256": "0b2550257a95037c808800f66023f22f9db9a92fb4fb4cf282070d22b65b54a4"
     },
     {
       "path": "packages/cli/src/agent/vault.ts",
-      "bytes": 12665,
-      "sha256": "e6ad20c6871720f0e81bc76b6205b04c505ca9a7d1636a1c9a216318e0d8814b"
+      "bytes": 13123,
+      "sha256": "843cc939329b22743f8919a080131f389002ff5bda4632228251bb36dd9dcb7a"
     },
     {
       "path": "packages/cli/src/agent/workbench-admission-orchestrator.ts",
@@ -1714,8 +1694,8 @@
     },
     {
       "path": "packages/cli/src/agent/workbench-goal-dispatch.ts",
-      "bytes": 24405,
-      "sha256": "32a7ef2acc759a6a795cea3aa4814c8a9e30e60f052153d789899e80d043888d"
+      "bytes": 25009,
+      "sha256": "2cd720d8e6c519ba75be7ec5e3e86de2423e71b1d7135471b51d28e417606053"
     },
     {
       "path": "packages/cli/src/agent/workbench-maintenance-scheduler.ts",
@@ -1793,9 +1773,14 @@
       "sha256": "dc736a9993a92f5713e3a8c14db824806f6378ac6c8d7933cd5ab6eaa55dc16a"
     },
     {
+      "path": "packages/cli/src/agent/workbench-run-push.test.ts",
+      "bytes": 1910,
+      "sha256": "f1661ae78636d549592e2f0e2e22b5ff5abd1b34c10d72ebe20366a99453ef44"
+    },
+    {
       "path": "packages/cli/src/agent/workbench-run-push.ts",
-      "bytes": 9448,
-      "sha256": "f0bc0838ff03ce44d111069bcd18d11a551bfbdec89f8c3cb0c76ecf41ccc134"
+      "bytes": 9761,
+      "sha256": "1bdf78179a78236d81a6ba76bcd63a9072bfc4371a98a4a6f291b7ee234a1b77"
     },
     {
       "path": "packages/cli/src/agent/workbench-run-session.ts",
@@ -1809,8 +1794,8 @@
     },
     {
       "path": "packages/cli/src/agent/workbench-session-admission-regression.test.ts",
-      "bytes": 20390,
-      "sha256": "5310a1b6e2faf167c56fee8460d246b4f723e03570786026c664210f44fba871"
+      "bytes": 21384,
+      "sha256": "e38cf2e384a078f62dcd4b9dd4e06987f6a3ee640462beef8cc37c0c070d0a71"
     },
     {
       "path": "packages/cli/src/agent/workbench-session-store.ts",
@@ -2849,8 +2834,8 @@
     },
     {
       "path": "packages/shared/src/mastermind-source-identity.ts",
-      "bytes": 3195,
-      "sha256": "25e48d67d87339c6d1e654c33cd5e1fcc52a8e26d1699dc78475325ed643ef99"
+      "bytes": 3179,
+      "sha256": "8f12ef10e77382a8bbd30ffd515099812fbff273e29f0c9f7824185ad5ff8822"
     },
     {
       "path": "packages/shared/src/payload-budget.ts",
@@ -2899,8 +2884,8 @@
     },
     {
       "path": "packages/shared/src/workbench-repository-access-policy.ts",
-      "bytes": 4940,
-      "sha256": "eff4a90e9e192268a24178b0f31a3c6f0bea01a783dc496b1eda4e955af7981d"
+      "bytes": 4960,
+      "sha256": "608fcec3dba72ea28b3df417bba9eb779b4a6c8ffe1179e768fa480742fc75f1"
     },
     {
       "path": "packages/shared/src/workbench-transport-config.ts",
@@ -2931,6 +2916,16 @@
       "path": "pnpm-workspace.yaml",
       "bytes": 248,
       "sha256": "f2bd3530e7e3e1cc295a0334cf20c8f81d92151c0592608f27524dfd6d2c22d7"
+    },
+    {
+      "path": "PUBLIC-SOURCE.json",
+      "bytes": 318,
+      "sha256": "9cebc86e52e5f5345876d7266a3169636c4b07ce416bfec0feb75bb46e553517"
+    },
+    {
+      "path": "README.md",
+      "bytes": 6776,
+      "sha256": "c5da49d91e50fc87166966d4cb9dce957a5c1370cf7e127bb0a45bb972993102"
     },
     {
       "path": "scripts/audit-public-scope.mjs",
@@ -3004,8 +2999,8 @@
     },
     {
       "path": "scripts/start-prod.sh",
-      "bytes": 368,
-      "sha256": "be3881ad739e48c788383053a374326cc46194aa59073c05d8fd46899599e25c"
+      "bytes": 367,
+      "sha256": "ca53aca2ef9b9dbcf9a572ecf07d17023efc60454e9321236197f0c495dcf6ed"
     },
     {
       "path": "scripts/test-freshness-metadata.sh",
@@ -3161,6 +3156,16 @@
       "path": "scripts/workbench-local-stack.sh",
       "bytes": 8377,
       "sha256": "f3bec56df246019d9b94ac7f12b1339c07f343f08ee3859f9698334edfed814c"
+    },
+    {
+      "path": "SECURITY.md",
+      "bytes": 1632,
+      "sha256": "5c6c020e5017808d1748913d3586ee0ae5ca7bc5ac1d28d67ed4cc585eb752ee"
+    },
+    {
+      "path": "TRADEMARKS.md",
+      "bytes": 1256,
+      "sha256": "d53240bb11ef118b41a3dbaf8c9f4c72b09316ffb3f3cac8bd24cf6c161a41be"
     },
     {
       "path": "tsconfig.base.json",

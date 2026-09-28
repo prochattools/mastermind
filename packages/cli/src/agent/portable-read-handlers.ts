@@ -265,17 +265,25 @@ function projectResultPersisting(binding: WorkbenchActionRunBinding, context?: P
   })
 }
 
-function projectResponseCompleted(binding: WorkbenchActionRunBinding, context?: PortableExecutionContext, recovered = false): void {
+function projectResponseCompleted(
+  binding: WorkbenchActionRunBinding,
+  context?: PortableExecutionContext,
+  recovered = false,
+  options: { keepSessionActive?: boolean } = {}
+): void {
+  const keepSessionActive = options.keepSessionActive === true
   appendAgentEvent({
     jobId: binding.runId,
     sourceId: binding.sourceId,
     type: recovered ? 'read_recovered' : 'response_completed',
     activityKind: 'run_progress',
-    message: recovered ? 'Workbench recovered the completed repository result without rereading.' : 'Workbench response completed with a persisted result reference.',
+    message: keepSessionActive
+      ? 'Workbench bootstrap result persisted; the bounded session remains active for the next admitted command.'
+      : recovered ? 'Workbench recovered the completed repository result without rereading.' : 'Workbench response completed with a persisted result reference.',
     requestId: context?.requestId,
-    status: 'completed'
+    status: keepSessionActive ? 'running' : 'completed'
   })
-  if (binding.created) {
+  if (binding.created && !keepSessionActive) {
     finalizeBoundedWorkbenchActionRun(binding.runId, recovered
       ? 'Bounded repository result recovered with persisted evidence.'
       : 'Bounded repository operation completed with persisted evidence.')
@@ -686,6 +694,11 @@ export function createPortableReadHandlers(dependencies: PortableReadHandlerDepe
 async function contextReadWithDependencies(payload: Payload, context: PortableExecutionContext, dependencies: PortableReadHandlerDependencies): Promise<Record<string, unknown>> {
   if (asString(payload.mode) === 'active_run') return readContext(payload, context, dependencies)
 
+  const sessionBootstrap = payload.sessionBootstrap === true
+  if (sessionBootstrap && asString(payload.mode) !== 'list_files') {
+    fail('invalid_request', 'sessionBootstrap is supported only for a bounded list_files read.')
+  }
+
   const sourceId = actionRunSourceId(payload, context)
   const binding = sourceId
     ? ensureWorkbenchActionRun({ sourceId, goal: actionRunGoal(payload), requestId: context.requestId, session: dependencies.session })
@@ -736,10 +749,10 @@ async function contextReadWithDependencies(payload: Payload, context: PortableEx
       }, dependencies.evidenceStore)
       if (evidence.evidenceRefs?.length) {
         markWorkbenchReadResultReconciled(recovered.recoveryId, evidence.evidenceRefs[0].evidenceId, dependencies.readResultRecovery)
-        if (binding) projectResponseCompleted(binding, context, true)
+        if (binding) projectResponseCompleted(binding, context, true, { keepSessionActive: sessionBootstrap })
         return { ...recoveredResult, resultRef: evidence.evidenceRefs[0].evidenceId }
       }
-      if (binding) projectResponseCompleted(binding, context, true)
+      if (binding) projectResponseCompleted(binding, context, true, { keepSessionActive: sessionBootstrap })
       return {
         ...recoveredResult,
         resultRef: recovered.evidenceId,
@@ -781,7 +794,7 @@ async function contextReadWithDependencies(payload: Payload, context: PortableEx
       evidence = attachWorkbenchEvidence({ entries: [{ kind: 'capability_result', owner, retentionClass: 'active_run', content }] }, dependencies.evidenceStore)
     }
     if (!evidence.evidenceRefs?.length) {
-      if (binding) projectResponseCompleted(binding, context)
+      if (binding) projectResponseCompleted(binding, context, false, { keepSessionActive: sessionBootstrap })
       return {
         ...durableResult,
         resultRef,
@@ -790,7 +803,7 @@ async function contextReadWithDependencies(payload: Payload, context: PortableEx
     }
     const authoritativeRef = evidence.evidenceRefs[0].evidenceId
     if (recovery?.ok) markWorkbenchReadResultReconciled(recovery.record.recoveryId, authoritativeRef, dependencies.readResultRecovery)
-    if (binding) projectResponseCompleted(binding, context)
+    if (binding) projectResponseCompleted(binding, context, false, { keepSessionActive: sessionBootstrap })
     return {
       ...durableResult,
       resultRef: authoritativeRef,

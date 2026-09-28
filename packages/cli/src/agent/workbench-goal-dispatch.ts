@@ -185,6 +185,21 @@ export function dispatchWorkbenchGoal(params: {
       }
     : undefined
   const startingCommit = currentHead(params.sourceRoot)
+  const boundedSingleTaskRoadmap: AgentJobPhase[] | undefined = !params.roadmapPhases && dispatch.continueRoadmap !== true
+    ? [{
+        id: 'phase-bounded-dispatch',
+        title: 'Bounded goal execution',
+        status: 'running',
+        tasks: [{
+          id: 'task-bounded-dispatch',
+          title: dispatch.expectedOutcome.slice(0, 120) || 'Complete bounded goal',
+          status: 'running',
+          description: dispatch.expectedOutcome,
+          acceptanceCriteria: [dispatch.expectedOutcome],
+          validation: []
+        }]
+      }]
+    : undefined
   const created = createWorkbenchRun({
     sourceId: params.sourceId,
     goal,
@@ -197,7 +212,7 @@ export function dispatchWorkbenchGoal(params: {
     pushAuthority,
     autonomyLevel: 'hands_off_safe',
     goalContext: params.goalContext,
-    roadmapPhases: params.roadmapPhases
+    roadmapPhases: params.roadmapPhases || boundedSingleTaskRoadmap
   })
   let run = created.run
   if (pushAuthority) {
