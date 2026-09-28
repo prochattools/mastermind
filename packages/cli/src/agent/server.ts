@@ -36,6 +36,7 @@ import { getWorkbenchPacketResult, recordWorkbenchPacketResult } from './workben
 import { drainQueuedWorkbenchPackets, scheduleWorkbenchPacket } from './workbench-packet-coordinator'
 import { claimNextWorkbenchPacket, compactWorkbenchPacketLeaseRecord, controlWorkbenchPacketsForRun, getWorkbenchPacketRecord, listWorkbenchPacketRecords, recoverInterruptedWorkbenchPacket, recoverStaleWorkbenchPacketLeases, releaseWorkbenchPacketLease, renewWorkbenchPacketLease, reserveWorkbenchPacket, updateWorkbenchPacketStatus } from './workbench-packet-store'
 import { dispatchWorkbenchGoal, getWorkbenchGoalTerminalResult, type WorkbenchGoalDispatchInput } from './workbench-goal-dispatch'
+import { pushCompletedWorkbenchRun } from './workbench-run-push'
 import { compileNativeGoal, validateNativeGoalPaths } from './native-goal-compiler'
 import { projectCodexProviderStatus } from './codex-provider-status'
 import { getBuildSha, getBuildTimestamp } from '@mastermind/shared'
@@ -1163,7 +1164,7 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
     })
   })
 
-  fastify.post<{ Body: { sourceId: string; goal: string; documentationPath?: string; maxIterations?: number; autoCommit?: boolean; nativeDirectGoal?: boolean; nativeGoalPaths?: string[]; confirmedByUser?: boolean; executionMode?: 'auto' | 'direct' | 'codex'; goalDispatch?: WorkbenchGoalDispatchInput; followUpContext?: unknown } }>('/api/workbench-runs/create', async (request, reply) => {
+  fastify.post<{ Body: { sourceId: string; goal: string; documentationPath?: string; maxIterations?: number; autoCommit?: boolean; nativeDirectGoal?: boolean; nativeGoalPaths?: string[]; confirmedByUser?: boolean; executionMode?: 'auto' | 'direct' | 'codex'; goalDispatch?: WorkbenchGoalDispatchInput; roadmapPhases?: Parameters<typeof createWorkbenchRun>[0]['roadmapPhases']; followUpContext?: unknown } }>('/api/workbench-runs/create', async (request, reply) => {
     try {
       const { sourceId, goal, documentationPath, maxIterations, autoCommit, nativeDirectGoal, nativeGoalPaths, followUpContext: rawFollowUpContext } = request.body || {}
       const requestedExecutionMode = request.body?.executionMode === 'codex' || request.body?.executionMode === 'direct' || request.body?.executionMode === 'auto'
@@ -1235,6 +1236,7 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
             requestId: requestIdFrom(request, request.body),
             documentationPath,
             maxIterations,
+            roadmapPhases: request.body?.roadmapPhases,
             dispatch: compilation.dispatch,
             goalContext
           })
@@ -1243,7 +1245,7 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
             executionMode, providerStatus, nativeGoal: { intent: compilation.intent, route: compilation.route, reviewMessage: compilation.reviewMessage, compilerMs: compilation.compilerMs }
           })
         }
-        const roadmap = createWorkbenchRun({ sourceId, goal, goalContext, documentationPath, maxIterations, autoCommit, autoPush: false, autonomyLevel: 'hands_off_safe' })
+        const roadmap = createWorkbenchRun({ sourceId, goal, goalContext, documentationPath, maxIterations, autoCommit, autoPush: false, autonomyLevel: 'hands_off_safe', roadmapPhases: request.body?.roadmapPhases })
         return reply.header('Cache-Control', 'no-store').send({
           status: 'ok',
           created: roadmap.created,
@@ -1262,6 +1264,7 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
           requestId: requestIdFrom(request, request.body),
           documentationPath,
           maxIterations,
+          roadmapPhases: request.body?.roadmapPhases,
           dispatch: request.body.goalDispatch,
           goalContext,
           ...(executionMode === 'codex' ? {
@@ -1274,7 +1277,7 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
         })
         return reply.code(result.status === 'blocked' ? 409 : 202).header('Cache-Control', 'no-store').send(result)
       }
-      const result = createWorkbenchRun({ sourceId, goal, goalContext, documentationPath, maxIterations, autoCommit, autoPush: false, autonomyLevel: 'hands_off_safe' })
+      const result = createWorkbenchRun({ sourceId, goal, goalContext, documentationPath, maxIterations, autoCommit, autoPush: false, autonomyLevel: 'hands_off_safe', roadmapPhases: request.body?.roadmapPhases })
       return reply.header('Cache-Control', 'no-store').send({
         status: 'ok',
         created: result.created,
@@ -1295,8 +1298,9 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
       if (!source) return reply.code(404).send({ error: `Source not found or disabled: ${sourceId}` })
       if (typeof runId !== 'string' || !runId.trim()) return reply.code(400).send({ error: 'runId is required; Workbench never infers an active run.' })
       if (runId) {
+        const run = getAgentJob(runId)
         const terminalResult = getWorkbenchGoalTerminalResult({ runId, sourceId, sourceRoot: source.path })
-        if (terminalResult) {
+        if (run?.status === 'completed' && terminalResult?.status === 'completed') {
           return reply.header('Cache-Control', 'no-store').send({ status: 'ok', resumed: false, terminal: true, verified: terminalResult.status === 'completed', run: getAgentJob(runId), terminalResult })
         }
       }
@@ -1318,6 +1322,22 @@ export async function startLocalServer(port: number = 3052): Promise<void> {
       return reply.header('Cache-Control', 'no-store').send({ status: 'ok', closed: true, verified: true, run, activity })
     } catch (err) {
       return reply.code(409).header('Cache-Control', 'no-store').send({ error: String(err) })
+    }
+  })
+
+  fastify.post<{ Body: { sourceId: string; runId: string } }>('/api/workbench-runs/push', async (request, reply) => {
+    const { sourceId, runId } = request.body || {}
+    if (typeof sourceId !== 'string' || !sourceId.trim()) return reply.code(400).send({ error: 'sourceId is required' })
+    if (typeof runId !== 'string' || !runId.trim()) return reply.code(400).send({ error: 'runId is required; Workbench never infers a run for push.' })
+    const source = getSourcesSafe().find(item => item.id === sourceId && item.enabled && isSourcePathAvailable(item.path))
+    if (!source) return reply.code(404).send({ error: 'Source not found or disabled.' })
+    try {
+      const result = await pushCompletedWorkbenchRun({ sourceId, sourceRoot: source.path, runId })
+      const accepted = result.status === 'pushed' || result.status === 'already_current'
+      return reply.code(200).header('Cache-Control', 'no-store')
+        .send({ status: accepted ? 'ok' : result.status, verified: accepted, push: result })
+    } catch (error) {
+      return reply.code(409).header('Cache-Control', 'no-store').send({ status: 'blocked', verified: false, error: error instanceof Error ? error.message : 'The authorized push could not be completed.' })
     }
   })
 

@@ -2065,7 +2065,7 @@ export async function runSafeCommand(request: SafeCommandRequest): Promise<SafeC
   if (request.commandKind === 'git_push') {
     const remote = typeof request.remote === 'string' && request.remote.trim() ? request.remote.trim() : 'origin'
     const branch = typeof request.branch === 'string' && request.branch.trim() ? request.branch.trim() : currentBranch(sourceRoot)
-    if (!SAFE_REMOTE.test(remote)) throw new Error('remote must be a safe remote name')
+    if (!SAFE_REMOTE.test(remote) || remote.startsWith('-')) throw new Error('remote must be a safe remote name')
     if (!SAFE_BRANCH.test(branch) || branch.startsWith('-') || branch.includes('..')) throw new Error('branch must be a safe branch name')
     if (request.governedPush === true) {
       return runProcess(request, ['git', 'push', remote, `HEAD:refs/heads/${branch}`], sourceRoot)

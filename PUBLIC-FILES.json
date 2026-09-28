@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "sourceCommit": "5acced49312d28c488242cb6ec6a60e3fec09bc0",
+  "sourceCommit": "c0f3d11270bd9c6b5be1565c4e2c08bc32f30b04",
   "files": [
     {
       "path": ".gitignore",
-      "bytes": 998,
-      "sha256": "53d3b2ca55c0ad9dfe5787163e16ef3e71d8390badc6d9684cb26114316decfa"
+      "bytes": 1025,
+      "sha256": "430c661e3ed2ab6fcdb6253dddf0a76e0ad0e52681a74c5aed999ebcb96a50fd"
     },
     {
       "path": "COMMERCIAL-LICENSING.md",
@@ -39,13 +39,13 @@
     },
     {
       "path": "PUBLIC-SOURCE.json",
-      "bytes": 316,
-      "sha256": "e07c7bb67ed5d4e4011286458c2d009e930d3e0b54a6e694a1bd6eecb586a056"
+      "bytes": 318,
+      "sha256": "9cebc86e52e5f5345876d7266a3169636c4b07ce416bfec0feb75bb46e553517"
     },
     {
       "path": "README.md",
-      "bytes": 12284,
-      "sha256": "d9e77c14dcc5b17845776d6c1887429d8adcc126ff9016ab7ad83ab0db0114e5"
+      "bytes": 6776,
+      "sha256": "c5da49d91e50fc87166966d4cb9dce957a5c1370cf7e127bb0a45bb972993102"
     },
     {
       "path": "SECURITY.md",
@@ -69,8 +69,8 @@
     },
     {
       "path": "apps/web/package.json",
-      "bytes": 1025,
-      "sha256": "42cd181681bd80c124818b37cbd04bd64f424f4b44e3f0099eec514a8b6fdaba"
+      "bytes": 1027,
+      "sha256": "a791ded790e4a4da6a8e3d40b2b8a7c902acb3d405c5202451cdf0f576a731c5"
     },
     {
       "path": "apps/web/postcss.config.js",
@@ -364,8 +364,8 @@
     },
     {
       "path": "apps/web/src/app/api/openapi/route.ts",
-      "bytes": 898,
-      "sha256": "866a51a6085935fbf4bc258023338ea8c5c6bf88c5bf086c751ef119b353fcc6"
+      "bytes": 1736,
+      "sha256": "fa5563b19c29f870dbf1ba27a7956942e818b6055a003d27fe922a17027db784"
     },
     {
       "path": "apps/web/src/app/api/relay/bridge/health/route.ts",
@@ -449,8 +449,8 @@
     },
     {
       "path": "apps/web/src/app/dashboard/components/DashboardOnboarding.tsx",
-      "bytes": 6500,
-      "sha256": "de4da19f970f58074465df7040be43318ef5334847e02a966c9c4e5960683c55"
+      "bytes": 6521,
+      "sha256": "e961702e732acba5a49f19508722fc236b5d154483a7a7eb0116d4fe19e7f69a"
     },
     {
       "path": "apps/web/src/app/dashboard/components/DashboardOverview.tsx",
@@ -519,8 +519,8 @@
     },
     {
       "path": "apps/web/src/app/dashboard/components/WorkflowSurface.tsx",
-      "bytes": 33520,
-      "sha256": "49c195a63db8faafcaeef4c6ac33958a1300c5d34dd73b089381e4fb2b194841"
+      "bytes": 33541,
+      "sha256": "5f7ff56a7e3e2c6c78e39342481382ad276f9710f761948f491416378c9f5428"
     },
     {
       "path": "apps/web/src/app/dashboard/components/ui/DashboardButton.tsx",
@@ -674,8 +674,8 @@
     },
     {
       "path": "apps/web/src/lib/actions/gpt.ts",
-      "bytes": 93093,
-      "sha256": "86ae774c570bfbdba4f5a0a81aaca4b1d730c3f38c0f531a38742eac54544f0b"
+      "bytes": 94877,
+      "sha256": "e874c2b16b57ff17169f4f004e663448811105fdddf9c20098e8794316925ef9"
     },
     {
       "path": "apps/web/src/lib/actions/http-status.ts",
@@ -694,8 +694,8 @@
     },
     {
       "path": "apps/web/src/lib/actions/portable-operation-contract.ts",
-      "bytes": 3605,
-      "sha256": "e3899b637b784105cc4012198c6cb2f97a16553914457f58a4794e7f5c0d5b30"
+      "bytes": 3624,
+      "sha256": "a713477dc00e78a5489c35176a9fc40e540f2b402f7e543bb1010a445f91ebf8"
     },
     {
       "path": "apps/web/src/lib/actions/portable-operation-dispatcher.ts",
@@ -714,8 +714,8 @@
     },
     {
       "path": "apps/web/src/lib/actions/retired-agent-actions.ts",
-      "bytes": 1321,
-      "sha256": "d53728f32ed5dec45583471f1632c965a05b0172a4ddeb2edca8e7a58cf897a7"
+      "bytes": 1322,
+      "sha256": "1a40a137d16ab5e79dcf7817397d0439b22ecb2c2412922f245f0a88174307a5"
     },
     {
       "path": "apps/web/src/lib/actions/run-command-telemetry.ts",
@@ -774,8 +774,8 @@
     },
     {
       "path": "apps/web/src/lib/openapi-chatgpt.json",
-      "bytes": 26568,
-      "sha256": "97065ec12e5c8adcc3f73fb26e25a636528ac32e4fe00c76562f3b06a9a7b37f"
+      "bytes": 28349,
+      "sha256": "62a5d4a06b22420b4bcc92b57b59c8a1d4b19f39a6b76eebf27f8b5d7deaf6df"
     },
     {
       "path": "apps/web/src/middleware.ts",
@@ -799,33 +799,33 @@
     },
     {
       "path": "docker-compose.yml",
-      "bytes": 1544,
-      "sha256": "664943b773f3169840dedda659b116bb2cf25432a5062d791ab42dba0e232c99"
+      "bytes": 1015,
+      "sha256": "a5474498278fa5ccdaf3652e5aa1fbef03d82c2543aa52d3a520683eb278e4b6"
     },
     {
       "path": "docs/CUSTOM_GPT_INSTRUCTIONS.md",
-      "bytes": 6585,
-      "sha256": "6a424637ea61e64d4f62371ac311d4a357bbc6fd9befb4b7ccc389905710a64a"
+      "bytes": 5868,
+      "sha256": "1b808795c08b50e08822c6d362d72e89d1910605ac91deb75fa66abd9df26514"
     },
     {
       "path": "docs/architecture.md",
-      "bytes": 4106,
-      "sha256": "b0fdf84b34dfad4775cb679e885d1a91f74d07b5a4ef6ac94bb64f5baafbde8d"
+      "bytes": 3507,
+      "sha256": "4412671b2b7f611e4762accc2c86c72ea423ffce87ed2d4c9c10164f60b0ee7a"
     },
     {
       "path": "docs/installation.md",
-      "bytes": 3074,
-      "sha256": "951a7c112c3dae13f6234831714eec09f6e7292808be2956af35d4fb4cf04fdd"
+      "bytes": 7016,
+      "sha256": "72076ea9009b3e45e6671e4b27493936e5b931f61e02f8e7702ae5004c136d60"
     },
     {
       "path": "docs/openapi.chatgpt.json",
-      "bytes": 26568,
-      "sha256": "97065ec12e5c8adcc3f73fb26e25a636528ac32e4fe00c76562f3b06a9a7b37f"
+      "bytes": 28349,
+      "sha256": "62a5d4a06b22420b4bcc92b57b59c8a1d4b19f39a6b76eebf27f8b5d7deaf6df"
     },
     {
       "path": "docs/openapi.chatgpt/README.md",
-      "bytes": 1743,
-      "sha256": "1a060c515663ddd3f500aa517d398d4b338d58c009e9db6b5e3ba43acd8c69b5"
+      "bytes": 1908,
+      "sha256": "7cfbd965f5081cfd131d8bf10ea98f7b15a778b413022ce3d3df20a56f8d930f"
     },
     {
       "path": "docs/product/README.md",
@@ -844,23 +844,23 @@
     },
     {
       "path": "docs/product/public-scope.md",
-      "bytes": 1196,
-      "sha256": "6d5817da8b8f20e6b665499aabbeee2e5016deaff035120a85f4d2de4824d024"
+      "bytes": 1226,
+      "sha256": "61bdbed9e7081cceb5c54ea60c1d7a1d81461b7fdd977f1bed5b3b717834c7ab"
     },
     {
       "path": "docs/safety.md",
-      "bytes": 2371,
-      "sha256": "2147f08e0fb124bd8f36105c7093eb9af7b87d75bc9d3379a0d69727843c8017"
+      "bytes": 3050,
+      "sha256": "cd068ff573e23bd8dbcbe9952973d9a1fcdebf8711ae41b249932b9c72132952"
     },
     {
       "path": "docs/troubleshooting.md",
-      "bytes": 2277,
-      "sha256": "2f1bce9c511f32998f8fbe96055be60806422228d8d6a0c62e8feee18cca0068"
+      "bytes": 2617,
+      "sha256": "a5c7bce56f7962adf3fe1c67dad3fee77dd261e3b1f04da2361dff5e85fd201b"
     },
     {
       "path": "package.json",
-      "bytes": 5920,
-      "sha256": "76dbb827e84e98814bd38054d1544600302a129d5c80034a1bba2622c64ac03d"
+      "bytes": 6006,
+      "sha256": "6ea07455a77b5ee2c9c6b88312d9b51ed6c24eeba5a9bc0c5a33a86807d1ef8a"
     },
     {
       "path": "packages/bridge/device-client.js",
@@ -939,8 +939,8 @@
     },
     {
       "path": "packages/cli/package.json",
-      "bytes": 1097,
-      "sha256": "cac3e63f5f83831b1c51aca2d60686d918d2adfc32a7367754cd15948c61fbbe"
+      "bytes": 1099,
+      "sha256": "43844501ae70c1dc57bff435a6f8942f2ce522540ba092e406051a6ce458edc9"
     },
     {
       "path": "packages/cli/src/agent/action-round-trip-artifact.ts",
@@ -993,9 +993,24 @@
       "sha256": "f2c07bca7e99cad518fbb3a8959319e543bb262da0e49a093128e956235cc3e7"
     },
     {
+      "path": "packages/cli/src/agent/agent-jobs-git-authority.test.ts",
+      "bytes": 2635,
+      "sha256": "a93aec56937b118d8cc2182bf514405c45839e4556a337d0f3d8354c81e23f91"
+    },
+    {
+      "path": "packages/cli/src/agent/agent-jobs-human-projection.test.ts",
+      "bytes": 4002,
+      "sha256": "76e1314c92b6556581c4fbefffd2834f6e461d1710f2c19caf6f4a84e14b77dd"
+    },
+    {
+      "path": "packages/cli/src/agent/agent-jobs-roadmap-input.test.ts",
+      "bytes": 2574,
+      "sha256": "dc0e3535e452385bb5beb3b1511c154d0641b0913f8ed0b64fa24c0d185cf7a7"
+    },
+    {
       "path": "packages/cli/src/agent/agent-jobs.ts",
-      "bytes": 80731,
-      "sha256": "ae5d19e2d5e84223af336c7dd7d287195c6d552723fc4c0e3cb3008ffeb4e78d"
+      "bytes": 94083,
+      "sha256": "8ee5a38e1b20993154b833097a6ac4e9040faf28d9f379dc557d8bf947250e8d"
     },
     {
       "path": "packages/cli/src/agent/agent-runtime.ts",
@@ -1099,13 +1114,13 @@
     },
     {
       "path": "packages/cli/src/agent/command-runner.ts",
-      "bytes": 104294,
-      "sha256": "6d2f4f0af9614f63c416161d765e081f267003c7bccc2f714a004dba08b9c5cd"
+      "bytes": 104320,
+      "sha256": "4f1896631651ae717e23c3aa73da83f90a495ab40c375b7dc38eeac400e8a153"
     },
     {
       "path": "packages/cli/src/agent/config.ts",
-      "bytes": 51701,
-      "sha256": "f65c9c4209c58cb2783a18ceb35c8b8e4b1fe51328e5e2b4924b7eea05abe96a"
+      "bytes": 51234,
+      "sha256": "6b1dd870a2aa401a97e4d99fa5c47dfefe4898b50b0c8ab3181c4eac0450e3d3"
     },
     {
       "path": "packages/cli/src/agent/context-activation-service.ts",
@@ -1114,8 +1129,8 @@
     },
     {
       "path": "packages/cli/src/agent/context-broker.ts",
-      "bytes": 13837,
-      "sha256": "5db3d806d96f33813f8598df16ba99f7f45974e417c60b24b3b932018c14a472"
+      "bytes": 13910,
+      "sha256": "6568aade943e27d497c3d30094659e895db8d83072f9d438ea80c219286fa719"
     },
     {
       "path": "packages/cli/src/agent/context-intelligence-doctor-knowledge.test.ts",
@@ -1151,6 +1166,11 @@
       "path": "packages/cli/src/agent/conversation-efficiency.ts",
       "bytes": 24000,
       "sha256": "b84c83f3f4d17cc6a674f5cebae8601c5d92c037532d453717abb3d38dc399e2"
+    },
+    {
+      "path": "packages/cli/src/agent/direct-mutation-target-isolation.test.ts",
+      "bytes": 25115,
+      "sha256": "5c94ff9fb91dfdc059a0ef27601783fb772bcaec472a94104d9f899703e44bbf"
     },
     {
       "path": "packages/cli/src/agent/doctor-contract-fixtures.ts",
@@ -1239,8 +1259,8 @@
     },
     {
       "path": "packages/cli/src/agent/freshness-policy-engine.ts",
-      "bytes": 6786,
-      "sha256": "f872f32d15201241e73c897677bbfdac08e0ee5ec6da30224245d52402d58f04"
+      "bytes": 7460,
+      "sha256": "eab51df31dda3330f3d9733e0fbcf5224dd015b31427fb7e9d2378b9448ba11a"
     },
     {
       "path": "packages/cli/src/agent/git-lock-telemetry.ts",
@@ -1439,18 +1459,18 @@
     },
     {
       "path": "packages/cli/src/agent/native-goal-compiler.test.ts",
-      "bytes": 11471,
-      "sha256": "d878281c68467879bcc5ab3cdbfc6e061ac1e17951f297568b412808eaf8ad33"
+      "bytes": 11575,
+      "sha256": "7bf752fdc8ed502a2cb5a6468e8349ba7e59db0c721ca368baef84d8a4bf4fe2"
     },
     {
       "path": "packages/cli/src/agent/native-goal-compiler.ts",
-      "bytes": 15824,
-      "sha256": "c7b0291a8960355a604a1c150cfae1146e81542e19f2a409dfca0900c51f22d7"
+      "bytes": 15833,
+      "sha256": "a5863bacc6f8ea0cff0e887eb98c8e0042795d15a13f04d761a7b46c4daeb308"
     },
     {
       "path": "packages/cli/src/agent/native-request-ledger.ts",
-      "bytes": 7962,
-      "sha256": "6e415edbd62960d004737f1b40bd07d1ae699cfc1836b89509c74167b2a8255b"
+      "bytes": 8036,
+      "sha256": "24680be0c055b3485ae2d270faa68719bb1b2c17410513d0197e3c35024b4d3b"
     },
     {
       "path": "packages/cli/src/agent/payload-budget.ts",
@@ -1459,13 +1479,18 @@
     },
     {
       "path": "packages/cli/src/agent/permissions.ts",
-      "bytes": 1831,
-      "sha256": "b19223bcfa7e3fdb7447efc5564581da76e816927ba3e2a437eae529bb34d687"
+      "bytes": 2275,
+      "sha256": "83b53b2ac25a0557a1594a2b5c37c2bbaa2efca28d9d9fd86c79eb0cb79c32cd"
     },
     {
       "path": "packages/cli/src/agent/portable-approval-handlers.ts",
       "bytes": 6278,
       "sha256": "daa579c9bb5150a223a27a2674125f95b619b09608e73093a1b45b2049121ec4"
+    },
+    {
+      "path": "packages/cli/src/agent/portable-command-confirmation-regression.test.ts",
+      "bytes": 3784,
+      "sha256": "982e38c155cf5e9a1a34ade76901109b7642b80ee5909f714e2707eb7a2e230a"
     },
     {
       "path": "packages/cli/src/agent/portable-host-protocol.ts",
@@ -1474,8 +1499,8 @@
     },
     {
       "path": "packages/cli/src/agent/portable-mutation-handlers.ts",
-      "bytes": 79813,
-      "sha256": "65573d86c27b8400b54be747c3606689bd252dc0026fbe29b913a36b1663d7bc"
+      "bytes": 87876,
+      "sha256": "01e382f41303bd445a64fc3b8cde2d1cd8c7172ff98bb62e4acf798dcf2cc220"
     },
     {
       "path": "packages/cli/src/agent/portable-operation-errors.ts",
@@ -1519,8 +1544,8 @@
     },
     {
       "path": "packages/cli/src/agent/resume-projection.ts",
-      "bytes": 9303,
-      "sha256": "f2dd24a54978f81c9dd525f73d8c0d39052940b3fcdb0debd14ea0e3ef746d2e"
+      "bytes": 9416,
+      "sha256": "ad48cb59d602abd670ff23288f51e164d7f9c157a81f13219ef46acd981e506a"
     },
     {
       "path": "packages/cli/src/agent/resume-workflow.ts",
@@ -1554,8 +1579,8 @@
     },
     {
       "path": "packages/cli/src/agent/safe-access.ts",
-      "bytes": 41769,
-      "sha256": "c0ef785526be096f588cc9b597ca4fdc0637cc274eaae2e014f12ac7a7474249"
+      "bytes": 47006,
+      "sha256": "0275da52523621e1b2300025d3be0e15862c4f12aff30bd747e7b94758fe6ec5"
     },
     {
       "path": "packages/cli/src/agent/search.ts",
@@ -1564,8 +1589,8 @@
     },
     {
       "path": "packages/cli/src/agent/server.ts",
-      "bytes": 149129,
-      "sha256": "806ccd75c3b5255dba44310cd348b0dbb5062e10c61bfe31754d85907ed0a4e7"
+      "bytes": 150810,
+      "sha256": "eb3563f5cbda44595297551b3cb43aaff036f548df8727f6147617833f1ea2d4"
     },
     {
       "path": "packages/cli/src/agent/slo-health.ts",
@@ -1603,9 +1628,14 @@
       "sha256": "b9b163bfdc035049dc62950688a570e5c7e12ddb241f4bc3194d3fcddaa8b873"
     },
     {
+      "path": "packages/cli/src/agent/vault-read-authority.test.ts",
+      "bytes": 7280,
+      "sha256": "993c901301c884d07841adaaa9f0279391d20d8a713831d5f050632d18d3df44"
+    },
+    {
       "path": "packages/cli/src/agent/vault.ts",
-      "bytes": 7316,
-      "sha256": "96401bd74c8d0fa1172420f8ba7e85c4992e9f26da0e463c182ca683b6142bea"
+      "bytes": 12665,
+      "sha256": "e6ad20c6871720f0e81bc76b6205b04c505ca9a7d1636a1c9a216318e0d8814b"
     },
     {
       "path": "packages/cli/src/agent/workbench-admission-orchestrator.ts",
@@ -1684,8 +1714,8 @@
     },
     {
       "path": "packages/cli/src/agent/workbench-goal-dispatch.ts",
-      "bytes": 21798,
-      "sha256": "b2388489d7b9d7d6c4fa22c23d5a316055399d5fe20819e377aa4f567e64f0ef"
+      "bytes": 24405,
+      "sha256": "32a7ef2acc759a6a795cea3aa4814c8a9e30e60f052153d789899e80d043888d"
     },
     {
       "path": "packages/cli/src/agent/workbench-maintenance-scheduler.ts",
@@ -1699,13 +1729,13 @@
     },
     {
       "path": "packages/cli/src/agent/workbench-packet-coordinator.ts",
-      "bytes": 7914,
-      "sha256": "153497506fc28212c65ba57d0c4f432dee6f2f2ec7ffe4d67194ac87e922fe23"
+      "bytes": 12711,
+      "sha256": "d035c63dcb35d16f1b12730341bad98ffd5f32a8348d05ca451e7a6eb50b529a"
     },
     {
       "path": "packages/cli/src/agent/workbench-packet-executor.ts",
-      "bytes": 41829,
-      "sha256": "33d0c90b2f5a0d3cb17bdfdffadce6b48d4433c42a6ccdf9c003788d4d8c3575"
+      "bytes": 42139,
+      "sha256": "9fb3bed7f73ca14169007d1ee691d6e7ccd388802fcda3ff8b9fe1949fe99b77"
     },
     {
       "path": "packages/cli/src/agent/workbench-packet-plan.ts",
@@ -1724,13 +1754,13 @@
     },
     {
       "path": "packages/cli/src/agent/workbench-packet-worker.ts",
-      "bytes": 13794,
-      "sha256": "ee40df1caa57d890658dd4b6b8033728d5bedea7655f694ba1283c20d101a8b8"
+      "bytes": 15120,
+      "sha256": "019bdbea91f2468bfcfa18e0b92bb8a5c74e46793a0b9d857c03de174e16e253"
     },
     {
       "path": "packages/cli/src/agent/workbench-packets.ts",
-      "bytes": 20890,
-      "sha256": "2914f5d06e720c51e508fc90bcad7239825243f89df94598286ce6bc5a4ed601"
+      "bytes": 21117,
+      "sha256": "23792880b9c5a2e5aeac4ec430858b894a07591d3123cc2f2c08d2c20ee8d42d"
     },
     {
       "path": "packages/cli/src/agent/workbench-read-result-recovery.ts",
@@ -1761,6 +1791,11 @@
       "path": "packages/cli/src/agent/workbench-run-lifecycle.ts",
       "bytes": 1608,
       "sha256": "dc736a9993a92f5713e3a8c14db824806f6378ac6c8d7933cd5ab6eaa55dc16a"
+    },
+    {
+      "path": "packages/cli/src/agent/workbench-run-push.ts",
+      "bytes": 9448,
+      "sha256": "f0bc0838ff03ce44d111069bcd18d11a551bfbdec89f8c3cb0c76ecf41ccc134"
     },
     {
       "path": "packages/cli/src/agent/workbench-run-session.ts",
@@ -1934,8 +1969,8 @@
     },
     {
       "path": "packages/mcp/package.json",
-      "bytes": 11215,
-      "sha256": "819f8b8d7bfedcc58010f83bbd186d311e58697028f84411597bc867c274bcb7"
+      "bytes": 11217,
+      "sha256": "2c4212bb1e650d5d6d582996b277f8f733f57a3f3c6b7b1fbc986cba4e79bdfd"
     },
     {
       "path": "packages/mcp/src/adapter-contract.ts",
@@ -2104,8 +2139,8 @@
     },
     {
       "path": "packages/mcp/src/contracts.ts",
-      "bytes": 17755,
-      "sha256": "10054ea2299e4e8902de63291b7efcc1cd8114e718bdeb3a510323f7d177b95e"
+      "bytes": 18247,
+      "sha256": "af0539d15a38403e1e743fac6dbc7790ceff2a49dd4d68f48d1910f23d5cad52"
     },
     {
       "path": "packages/mcp/src/cross-device-approval.ts",
@@ -2479,8 +2514,8 @@
     },
     {
       "path": "packages/mcp/src/tests/configure.test.ts",
-      "bytes": 30460,
-      "sha256": "34c9e6ff72a9b1ce26078cfd7f842c922586d2b6b832b213e5696098fb1db900"
+      "bytes": 30462,
+      "sha256": "c120ba816e7ba55f06e1a21b4a3eba6210393fd62a90801210f58b90749125be"
     },
     {
       "path": "packages/mcp/src/tests/contracts.test.ts",
@@ -2814,8 +2849,8 @@
     },
     {
       "path": "packages/shared/src/mastermind-source-identity.ts",
-      "bytes": 3756,
-      "sha256": "9ab24ffbeebce5d46255118f8675f840873006df1be32fa2e9439fd8b0f65957"
+      "bytes": 3195,
+      "sha256": "25e48d67d87339c6d1e654c33cd5e1fcc52a8e26d1699dc78475325ed643ef99"
     },
     {
       "path": "packages/shared/src/payload-budget.ts",
@@ -2864,13 +2899,13 @@
     },
     {
       "path": "packages/shared/src/workbench-repository-access-policy.ts",
-      "bytes": 3480,
-      "sha256": "41938d6dd3d086034ce34bb26b2a724b1590d3efdeb01b1ef37e9346e701894a"
+      "bytes": 4940,
+      "sha256": "eff4a90e9e192268a24178b0f31a3c6f0bea01a783dc496b1eda4e955af7981d"
     },
     {
       "path": "packages/shared/src/workbench-transport-config.ts",
-      "bytes": 4857,
-      "sha256": "f86a1328db057b69d8cb38114d99cf94629fe38a11c6560b28a65ecde47b2e7b"
+      "bytes": 5298,
+      "sha256": "a070d9d8b23a8ca8a5bfdeed58f8edc041dee6fcecd6a0d9562fcbb2b5fc81f2"
     },
     {
       "path": "packages/shared/src/workbench-validation-plan.ts",
@@ -2934,8 +2969,8 @@
     },
     {
       "path": "scripts/generate-openapi-chatgpt.mjs",
-      "bytes": 6187,
-      "sha256": "41f13540d70aebfa09df4cfa68761b2e8476344bd5e8e11b67ef5cc3fa36e8a7"
+      "bytes": 8511,
+      "sha256": "0312935203774d54551d40a97cb3c4aa954f04b874cda652defd16ce22c0bb58"
     },
     {
       "path": "scripts/materialize-cli-bin.mjs",
@@ -2949,8 +2984,13 @@
     },
     {
       "path": "scripts/native-http-ingress.ts",
-      "bytes": 34231,
-      "sha256": "cfde5bf18737843500407a885d2968f22ba31fc8d5383d000bc1e5bbe3de4527"
+      "bytes": 34255,
+      "sha256": "16f50b8fd0383a6d943f42927faa1e6efaa2bcd18b13ad560581244bab2b2fe3"
+    },
+    {
+      "path": "scripts/openapi-goal-dispatch.mjs",
+      "bytes": 9418,
+      "sha256": "671ce99cb36ecfbd07bfa9b187dd6a596855484478ffef59910f35d7fb7e55fe"
     },
     {
       "path": "scripts/portable-host-handlers.ts",
@@ -2964,8 +3004,8 @@
     },
     {
       "path": "scripts/start-prod.sh",
-      "bytes": 691,
-      "sha256": "631def87c702fe137f17fb8fbe98ce7a68e92f4a8b3bcc9ec6adeb2074a722b3"
+      "bytes": 368,
+      "sha256": "be3881ad739e48c788383053a374326cc46194aa59073c05d8fd46899599e25c"
     },
     {
       "path": "scripts/test-freshness-metadata.sh",
@@ -2984,8 +3024,8 @@
     },
     {
       "path": "scripts/verify-buildflow-status-contract.ts",
-      "bytes": 4843,
-      "sha256": "2c3cb471537692e59f42a83ae2e28c9329b6dd7b23fda82c06573ac3900d66b2"
+      "bytes": 4834,
+      "sha256": "72f121f8dcc77188d5ccb17629a21214135bab7b601d6ab3a3ef46f2ed17e9ed"
     },
     {
       "path": "scripts/verify-capability-grants.ts",
@@ -3039,8 +3079,8 @@
     },
     {
       "path": "scripts/verify-custom-gpt-actions.mjs",
-      "bytes": 62952,
-      "sha256": "6de85c7f9249bec4c355397a12cf6c0b01f900faec964e5788cf8bfe36d6b43d"
+      "bytes": 66090,
+      "sha256": "bc5981293e24f58f0fa7e716b039e8e7ef9d61d9abfb6b6feb7d8ccc71c76981"
     },
     {
       "path": "scripts/verify-dashboard.mjs",
@@ -3064,8 +3104,8 @@
     },
     {
       "path": "scripts/verify-packet-lifecycle.ts",
-      "bytes": 18719,
-      "sha256": "f75e04aaaf09f3f833313a296b1d3529738d0cd5c047ee7a77488225cbbd913c"
+      "bytes": 28822,
+      "sha256": "af1a4f8587411cf1641b816a09177ea5fae67f4670e69bb1bf06b7e3e5afd41d"
     },
     {
       "path": "scripts/verify-public-script-closure.mjs",
@@ -3094,13 +3134,13 @@
     },
     {
       "path": "scripts/verify-validation-jobs.ts",
-      "bytes": 27316,
-      "sha256": "67663aa22cb485620cf727f3be322627b3f16d7a7f67b5718465444f7ebf60b7"
+      "bytes": 27318,
+      "sha256": "9e7bce167af58093d52dc556243d625dcea83c841917c016fe182f2c671011e0"
     },
     {
       "path": "scripts/verify-workbench-detached-lifecycle.mjs",
-      "bytes": 15365,
-      "sha256": "2a83bb047f89baae5727aa9232fdd78f5ccd4a0d1345d65038b2ad6126e441cb"
+      "bytes": 15366,
+      "sha256": "eda65c8b1028d190427e28238f556a4b2cd808bbc4be2f52f1c1b6935d8cd9d4"
     },
     {
       "path": "scripts/verify-write-contracts.mjs",
@@ -3114,8 +3154,8 @@
     },
     {
       "path": "scripts/workbench-detached-service.mjs",
-      "bytes": 23074,
-      "sha256": "98724e99180485aa49f11be24ebb8e0048777822005ba95a4b50f2faa0da75be"
+      "bytes": 23100,
+      "sha256": "56867762923e22cc7c61e5c525881828bcc7dba2a1da6ed7a5b289da616a6d10"
     },
     {
       "path": "scripts/workbench-local-stack.sh",

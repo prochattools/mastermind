@@ -1,94 +1,85 @@
 # Mastermind architecture
 
-Mastermind keeps reasoning, local execution, and durable source state in
-separate layers.
+Mastermind separates AI reasoning, local execution, and repository state.
 
 ```text
-ChatGPT or another reasoning client
-  -> bounded five-action transport
+AI reasoning client
+  -> authenticated five-operation API / Custom GPT Actions
   -> local Mastermind runtime
-      -> source registry and index
-      -> context broker
-      -> policy-checked file changes
-      -> bounded command runner
-      -> validation and evidence store
-      -> explicit Git adapter
-  -> user's repository, folder, or knowledge source
+      -> exact authorized source
+      -> bounded context and reads
+      -> guarded file changes
+      -> validation and evidence
+      -> explicit Git operations
+  -> owner-controlled repository
 ```
 
-## Public action layer
+The reasoning client decides what work to attempt. Mastermind enforces the
+source boundary, path and command policy, budgets, confirmation requirements,
+and evidence returned by the runtime.
 
-The public Custom GPT schema has five operations:
+## Public Action layer
 
-- `getMastermindStatus` reads health, source discovery, and resumable state.
-- `readMastermindContext` returns bounded files, ranges, symbols, search, or
+The public OpenAPI schema exposes exactly five operations:
+
+- `getMastermindStatus` — health, source discovery, and active/resumable work.
+- `readMastermindContext` — bounded files, ranges, symbols, search, or
   task-context evidence.
-- `applyMastermindFileChange` performs a guarded change or starts a bounded
-  durable goal packet.
-- `commitMastermindChanges` creates an explicit commit from approved paths.
-- `runMastermindCommand` runs a bounded command or reads validation evidence.
+- `applyMastermindFileChange` — guarded changes and durable Goal Mode start,
+  continuation, or control.
+- `commitMastermindChanges` — explicit Git commits over approved paths.
+- `runMastermindCommand` — bounded repository commands and validation
+  evidence.
 
-Requests are authenticated, source-scoped, and bounded by action deadlines and
-payload budgets. The schema is intentionally small so it remains usable from
-Custom GPT Actions and other clients.
+Requests use bearer authentication, an exact enabled source ID, bounded
+payloads, and action deadlines. The OpenAPI server origin is configured by
+`PUBLIC_ACTION_ORIGIN`; without it the schema route uses the request origin.
+Remote clients still need a reachable HTTPS endpoint.
 
-## Sources and context
+## Quick Mode and Goal Mode
 
-A source is a user-owned local root with an exact identity, configuration, and
-health/index state. The runtime can manage multiple sources and Git worktrees.
-An action must carry the exact source ID; menu-bar or dashboard context never
-silently changes the scope of a remote action. Repository discovery and index
-freshness are automatic in the normal native companion path; manual source
-administration remains an advanced/support capability.
+Quick Mode is optimized for focused reads and changes. It uses the same guarded
+execution and validation services as longer work.
 
-Context retrieval is progressive. A client can prepare task context, read exact
-paths, inspect a range or symbol, or perform a bounded search. Cached graph or
-index metadata helps navigation but must be checked against the source before
+Goal Mode persists a bounded objective, roadmap, constraints, tasks, execution
+state, validation results, and recovery information. A run can continue or
+resume after interruption. An interrupted run does not become complete merely
+because a request or process ended; terminal status follows the actual goal
+completion conditions.
+
+Git actions are explicit and scoped. Existing unrelated changes are not
+silently staged. Push authority is separate from commit authority, and force
+push is not enabled by default.
+
+## Sources, context, and freshness
+
+A source is a user-owned repository or folder with a stable identity and
+configuration. Remote work must name an exact enabled source; dashboard
+selection is not remote authorization.
+
+Reads and context results are bounded. Cached indexes can help find likely
+files, but the exact source content and Git state must be checked before
 mutation.
 
-### Source index freshness
+Automatic repository, linked-worktree, and feature-branch freshness/discovery
+is not implemented in this release. Recheck the selected source and current
+revision before relying on cached context. The full automatic
+repository/worktree freshness design remains a roadmap item.
 
-The ordinary source-index path is state-driven rather than elapsed-time-only:
+## Local runtime and transports
 
-```text
-Git/worktree change
-  -> bounded observation of HEAD, branch, meaningful status paths, and policy
-  -> freshness decision and proven changed-path delta
-  -> per-source debounced queue
-  -> bounded independent maintenance worker
-  -> durable index generation/revision/retry state
-  -> readiness and freshness metadata on context/read/mutation surfaces
-```
+The public source release includes the owner-local agent, dashboard/API, relay,
+CLI, and existing local MCP components. The documented hosted ChatGPT
+integration is the legacy five-operation Custom GPT Actions API. The
+staging-only remote Plugin/App OAuth transport is not included.
 
-An index is fresh only when its indexed revision, canonical source identity,
-meaningful worktree identity, and scan policy/schema binding match the current
-observation. Proven deltas use the incremental indexer; policy drift, branch or
-identity changes, missing revisions, corrupt/unknown state, and unsupported
-deltas use the bounded full builder. Generated/cache/lock noise is excluded
-from worktree freshness identity, while meaningful tracked, untracked, and
-deleted changes remain deterministic signals. Read-only context may carry a
-stale warning and use the bounded filesystem fallback; mutation, validation,
-and Git-sensitive command paths require fresh context.
+The managed local stack uses agent port 3052, relay port 3053, and web port
+3054. The relay is published to loopback only. The local lifecycle commands
+build, preflight, start, verify, and stop the Mastermind-owned services.
 
-## Quick and durable work
+## Deferred capabilities
 
-Quick Mode uses a small number of direct operations for focused work. Goal Mode
-stores a bounded goal, scope, constraints, reads, changes, validation, and
-commit intent. It returns compact checkpoints and can resume after a client or
-process interruption.
-
-Durability belongs to Mastermind and the repository, not to conversation
-history. A conversation can disappear without destroying the run state or the
-files already verified in the workspace.
-
-## Local adapters
-
-The native macOS menu-bar companion is the normal local projection. The
-dashboard and CLI are advanced/support projections, and Custom GPT remains the
-normal conversation and initiation surface. All project over the same local
-control plane. Optional index/context providers and external executors are
-adapters. If an optional provider is absent or stale, the core must return a
-visible warning and retain a safe baseline.
-
-The native macOS ingress is local at `127.0.0.1:3154`. The native GUI uses the
-owner-local helper channel; it is not a second command engine.
+- Automatic repository, worktree, and feature-branch freshness.
+- Optional Jev acceleration.
+- Remote Plugin/App distribution and OAuth.
+- Dirty-target compare-and-swap/reconciliation.

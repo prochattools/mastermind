@@ -46,12 +46,14 @@ type OpenApiDocument = {
   paths?: Record<string, Record<string, OpenApiOperation>>
 }
 
-const ACTIONS: Record<WorkbenchToolName, { method: 'get' | 'post'; endpoint: string; mutationCapable: boolean }> = {
-  getWorkbenchStatus: { method: 'get', endpoint: '/api/actions/status', mutationCapable: false },
-  readWorkbenchContext: { method: 'post', endpoint: '/api/actions/read-context', mutationCapable: false },
-  applyWorkbenchFileChange: { method: 'post', endpoint: '/api/actions/apply-file-change', mutationCapable: true },
-  commitWorkbenchChanges: { method: 'post', endpoint: '/api/actions/commit-changes', mutationCapable: true },
-  runWorkbenchCommand: { method: 'post', endpoint: '/api/actions/run-command', mutationCapable: true }
+const ACTIONS: Record<WorkbenchToolName, { operationId: string; method: 'get' | 'post'; endpoint: string; mutationCapable: boolean }> = {
+  // MCP keeps its established Workbench tool names for client compatibility;
+  // the public HTTP/OpenAPI operation IDs use the current Mastermind identity.
+  getWorkbenchStatus: { operationId: 'getMastermindStatus', method: 'get', endpoint: '/api/actions/status', mutationCapable: false },
+  readWorkbenchContext: { operationId: 'readMastermindContext', method: 'post', endpoint: '/api/actions/read-context', mutationCapable: false },
+  applyWorkbenchFileChange: { operationId: 'applyMastermindFileChange', method: 'post', endpoint: '/api/actions/apply-file-change', mutationCapable: true },
+  commitWorkbenchChanges: { operationId: 'commitMastermindChanges', method: 'post', endpoint: '/api/actions/commit-changes', mutationCapable: true },
+  runWorkbenchCommand: { operationId: 'runMastermindCommand', method: 'post', endpoint: '/api/actions/run-command', mutationCapable: true }
 }
 
 const MAX_OPENAPI_BYTES = 512 * 1024
@@ -337,15 +339,16 @@ export function loadWorkbenchToolContracts(repoRoot: string): Map<WorkbenchToolN
     }
   }
 
-  if (seenOperations.length !== WORKBENCH_TOOL_NAMES.length ||
-      WORKBENCH_TOOL_NAMES.some(name => !seenOperations.includes(name))) {
+  const expectedOperationIds = Object.values(ACTIONS).map(action => action.operationId)
+  if (seenOperations.length !== expectedOperationIds.length ||
+      expectedOperationIds.some(operationId => !seenOperations.includes(operationId))) {
     throw new Error('Committed Workbench OpenAPI artifact must expose exactly the five approved actions.')
   }
 
   for (const name of WORKBENCH_TOOL_NAMES) {
     const definition = ACTIONS[name]
     const operation = document.paths?.[definition.endpoint]?.[definition.method]
-    if (!operation || operation.operationId !== name) {
+    if (!operation || operation.operationId !== definition.operationId) {
       throw new Error(`Workbench OpenAPI action ${name} is missing or moved.`)
     }
     const inputSchema = operationInputSchema(name, operation, definition.method)

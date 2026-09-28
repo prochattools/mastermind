@@ -20,15 +20,32 @@ const {
   recoverStaleWorkbenchPacketLeases,
   controlWorkbenchPacketsForRun
 } = require('../packages/cli/src/agent/workbench-packet-store')
+const { getWorkbenchPacketResult } = require('../packages/cli/src/agent/workbench-packet-results')
+const { runNextWorkbenchPacket } = require('../packages/cli/src/agent/workbench-packet-worker')
+const { dispatchWorkbenchGoal, getWorkbenchGoalTerminalResult } = require('../packages/cli/src/agent/workbench-goal-dispatch')
+const { scheduleWorkbenchPacket } = require('../packages/cli/src/agent/workbench-packet-coordinator')
+const { addSource, saveConfig } = require('../packages/cli/src/agent/config')
 const {
   advanceWorkbenchRunAfterPacket,
   createWorkbenchRun,
   getAgentJob,
+  isBlockedWorkbenchRunResumable,
+  resumeWorkbenchRun,
   startAgentJob,
   updateAgentJob
 } = require('../packages/cli/src/agent/agent-jobs')
 const { listWorkbenchActivity } = require('../packages/cli/src/agent/agent-events')
 const { closeWorkbenchRun } = require('../packages/cli/src/agent/workbench-run-close')
+
+async function waitFor<T>(read: () => T | undefined, timeoutMs = 8_000): Promise<T> {
+  const startedAt = Date.now()
+  while (Date.now() - startedAt < timeoutMs) {
+    const value = read()
+    if (value !== undefined) return value
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for lifecycle state`)
+}
 
 function makePacket(packetId: string, runId = 'run-test-001', sourceId = 'source-test') {
   return {
@@ -330,7 +347,7 @@ async function testModernRunLifecycleActivity() {
 
   const progress = events.find(event => event.kind === 'run_progress')
   assert(progress)
-  assert.deepEqual(progress.progress, { completed: 2, total: 2, percent: 100, confidence: 'exact' })
+  assert.deepEqual(progress.progress, { completed: 1, total: 1, percent: 100, confidence: 'exact' })
   assert.equal(progress.taskId, 'task-001')
   assert.equal(progress.packetId, 'pkt-lifecycle-activity')
   assert(events.some(event => event.kind === 'run_completed'))
@@ -428,6 +445,179 @@ async function testIdempotentReservation() {
   console.log('  ✓ idempotent same-packet reservation')
 }
 
+async function testGoalPacketRejectionRemainsResumable() {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-goal-recovery-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: fixtureRoot })
+    execFileSync('git', ['config', 'user.email', 'goal-recovery@example.invalid'], { cwd: fixtureRoot })
+    execFileSync('git', ['config', 'user.name', 'Goal Recovery Test'], { cwd: fixtureRoot })
+    fs.writeFileSync(path.join(fixtureRoot, 'README.md'), 'baseline\n')
+    execFileSync('git', ['add', 'README.md'], { cwd: fixtureRoot })
+    execFileSync('git', ['commit', '-qm', 'baseline'], { cwd: fixtureRoot })
+    fs.writeFileSync(path.join(fixtureRoot, 'README.md'), 'approved Quick Mode edit\n')
+    const expectedHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fixtureRoot, encoding: 'utf8' }).trim()
+
+    const sourceId = 'source-goal-recovery'
+    const taskId = 'task-goal-recovery'
+    const run = createWorkbenchRun({
+      sourceId,
+      goal: 'Preserve a safely rejected Goal Mode packet for resume',
+      autoCommit: false,
+      autoPush: false,
+      roadmapPhases: [{
+        id: 'phase-goal-recovery',
+        title: 'Recovery',
+        status: 'running',
+        tasks: [{
+          id: taskId,
+          title: 'Retry the exact packet after its blocker is resolved',
+          status: 'running',
+          description: 'Exercise packet isolation recovery.',
+          acceptanceCriteria: ['No write occurs before the isolation rejection.', 'The packet remains resumable.'],
+          validation: ['focused lifecycle verifier']
+        }]
+      }] }).run
+    const packetId = 'pkt-goal-recovery-dirty-readme'
+    const packet = {
+      ...makePacket(packetId, run.id, sourceId),
+      taskId,
+      expectedHead,
+      goalDispatch: {
+        version: 1 as const,
+        expectedOutcome: 'Reject the overlapping README scope before mutation.',
+        scope: ['README.md'],
+        confirmationPolicy: 'none' as const,
+        terminalResult: { style: 'natural_language' as const, include: ['summary', 'blocker'] },
+        continueRoadmap: true
+      },
+      steps: [{ type: 'overwrite' as const, path: 'README.md', content: 'Goal Mode must not overwrite the existing Quick Mode edit.\n' }]
+    }
+    const reserved = reserveWorkbenchPacket({ packet, exactPaths: ['README.md'] })
+    assert.equal(reserved.ok, true)
+    updateAgentJob(run.id, { activeTaskId: taskId, activePacketId: packetId })
+
+    const cycle = await runNextWorkbenchPacket({
+      workerId: 'worker-goal-recovery-test',
+      packetId,
+      runId: run.id,
+      sourceId,
+      sourceRootFor: candidate => candidate === sourceId ? fixtureRoot : undefined
+    })
+
+    assert.equal(cycle.status, 'requeued')
+    assert.equal(cycle.execution?.status, 'rejected')
+    assert(cycle.execution?.errors.some(error => error.code === 'PACKET_GIT_STATE_NOT_ISOLATED'))
+    const persistedRun = getAgentJob(run.id)
+    assert.equal(persistedRun?.status, 'blocked')
+    assert.equal(persistedRun?.blockedDisposition, 'resumable')
+    assert.equal(persistedRun?.activePacketId, packetId)
+    assert.equal(persistedRun?.activeTaskId, taskId)
+    assert.equal(persistedRun?.resumeState.nextTaskId, taskId)
+    assert.deepEqual(persistedRun?.resumeState.nextFiles, ['README.md'])
+    assert(isBlockedWorkbenchRunResumable(persistedRun!))
+    assert.equal(getWorkbenchPacketRecord(packetId)?.status, 'queued')
+    assert.equal(getWorkbenchPacketResult(packetId)?.status, 'requeued')
+    assert.equal(getWorkbenchPacketResult(packetId)?.writesPerformed, false)
+    assert.equal(getWorkbenchGoalTerminalResult({ runId: run.id, sourceId })?.status, 'requeued')
+    console.log('  ✓ rejected Goal Mode packet remains resumable with exact scope and no writes')
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true })
+  }
+}
+
+async function testFailedGoalPacketCanResumeAndReplan() {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-goal-failed-recovery-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: fixtureRoot })
+    execFileSync('git', ['config', 'user.email', 'goal-failed@example.invalid'], { cwd: fixtureRoot })
+    execFileSync('git', ['config', 'user.name', 'Goal Failed Recovery Test'], { cwd: fixtureRoot })
+    fs.writeFileSync(path.join(fixtureRoot, 'README.md'), 'before\n')
+    execFileSync('git', ['add', 'README.md'], { cwd: fixtureRoot })
+    execFileSync('git', ['commit', '-qm', 'baseline'], { cwd: fixtureRoot })
+
+    saveConfig({
+      userId: 'goal-failed-recovery-test', deviceId: 'goal-failed-recovery-test', deviceToken: 'fixture',
+      apiBaseUrl: 'http://127.0.0.1', mode: 'read_create_append', allowedExtensions: [], ignorePatterns: [], sources: []
+    })
+    const sourceId = 'source-goal-failed-recovery'
+    addSource(fixtureRoot, 'Goal failure recovery fixture', sourceId)
+    const taskId = 'task-goal-failed-recovery'
+    const goal = 'Complete a two-step Goal Mode roadmap after a recoverable first packet failure.'
+    const run = createWorkbenchRun({
+      sourceId,
+      goal,
+      autoCommit: false,
+      autoPush: false,
+      roadmapPhases: [{
+        id: 'phase-goal-failed-recovery', title: 'Recovery', status: 'running',
+        tasks: [
+          { id: taskId, title: 'Apply the first exact-path change', status: 'running', description: 'Update the fixture.', acceptanceCriteria: ['README updated'], validation: ['read README'] },
+          { id: 'task-goal-followup', title: 'Continue the roadmap', status: 'pending', description: 'Continue after first task.', acceptanceCriteria: ['Progress continues'], validation: ['focused verifier'] }
+        ]
+      }]
+    }).run
+    const firstPacketId = 'goal-failed-recovery-mismatch'
+    const firstPacket = {
+      ...makePacket(firstPacketId, run.id, sourceId),
+      taskId,
+      expectedHead: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fixtureRoot, encoding: 'utf8' }).trim(),
+      goalDispatch: {
+        version: 1 as const, continueRoadmap: true, expectedOutcome: 'Patch README exactly once.', scope: ['README.md'],
+        confirmationPolicy: 'none' as const, terminalResult: { style: 'natural_language' as const, include: ['summary'] }
+      },
+      steps: [{ type: 'patch' as const, path: 'README.md', find: 'missing context', replace: 'after' }]
+    }
+    const reserved = reserveWorkbenchPacket({ packet: firstPacket, exactPaths: ['README.md'] })
+    assert.equal(reserved.ok, true)
+    updateAgentJob(run.id, { activeTaskId: taskId, activePacketId: firstPacketId })
+    const scheduled = scheduleWorkbenchPacket({ packetId: firstPacketId, sourceId, sourceRootFor: id => id === sourceId ? fixtureRoot : undefined })
+    assert.equal(scheduled.status, 'scheduled')
+
+    await waitFor(() => {
+      const record = getWorkbenchPacketRecord(firstPacketId)
+      return record?.status === 'failed' && getAgentJob(run.id)?.status === 'blocked' ? record : undefined
+    })
+    const failedResult = getWorkbenchPacketResult(firstPacketId)
+    assert.equal(failedResult?.completedSteps, 0)
+    assert.equal(failedResult?.writesPerformed, false)
+    assert.equal(failedResult?.rolledBack, true)
+    assert.equal(getWorkbenchGoalTerminalResult({ runId: run.id, sourceId, sourceRoot: fixtureRoot }), undefined)
+
+    // Model the reported premature terminalization while retaining the packet evidence.
+    updateAgentJob(run.id, { status: 'failed', summary: 'Premature 0% terminalization fixture.' })
+    const resumed = resumeWorkbenchRun({ sourceId, runId: run.id })
+    assert.equal(resumed.id, run.id)
+    assert.equal(resumed.status, 'running')
+    assert.equal(resumed.activeTaskId, taskId)
+    assert.equal(resumed.resumeState.nextTaskId, taskId)
+    assert.deepEqual(resumed.resumeState.nextFiles, ['README.md'])
+    assert.match(resumed.summary, /failed before useful work; rollback was verified/)
+
+    const corrected = dispatchWorkbenchGoal({
+      sourceId,
+      sourceRoot: fixtureRoot,
+      goal,
+      dispatch: {
+        version: 1, continueRoadmap: true, expectedOutcome: 'Patch README exactly once.', scope: ['README.md'],
+        confirmationPolicy: 'none', terminalResult: { style: 'natural_language', include: ['summary', 'changed_files'] },
+        steps: [{ type: 'patch', path: 'README.md', find: 'before', replace: 'after' }]
+      }
+    })
+    assert.equal(corrected.run.id, run.id)
+    assert.equal(corrected.status, 'queued')
+    await waitFor(() => getWorkbenchPacketRecord(corrected.packet.packetId)?.status === 'completed'
+      ? getWorkbenchPacketRecord(corrected.packet.packetId)
+      : undefined)
+    assert.equal(fs.readFileSync(path.join(fixtureRoot, 'README.md'), 'utf8'), 'after\n')
+    assert.equal(getAgentJob(run.id)?.status, 'running')
+    assert.equal(getAgentJob(run.id)?.completedTaskCount, 1)
+    assert.equal(getAgentJob(run.id)?.activeTaskId, 'task-goal-followup')
+    console.log('  ✓ failed Goal Mode packet retains evidence and resumes into a corrected same-run dispatch')
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true })
+  }
+}
+
 async function main() {
   console.log('Packet lifecycle tests:')
   await testClaimTransitionsQueuedToRunning()
@@ -445,6 +635,8 @@ async function main() {
   await testModernRunLifecycleActivity()
   await testCloseRunRetiresPackets()
   await testIdempotentReservation()
+  await testGoalPacketRejectionRemainsResumable()
+  await testFailedGoalPacketCanResumeAndReplan()
   console.log('All packet lifecycle tests passed.')
 }
 

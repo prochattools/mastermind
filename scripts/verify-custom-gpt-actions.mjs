@@ -132,7 +132,7 @@ function ensureSchemaRules(schema) {
   assert(schemaBytes < MAX_SCHEMA_BYTES, `OpenAPI schema too large: ${schemaBytes} bytes`)
   assert(schema.openapi === '3.1.0', 'OpenAPI version must be exactly 3.1.0')
   assert(Array.isArray(schema.servers) && schema.servers.length === 1, 'OpenAPI must declare exactly one public server')
-  assert(schema.servers[0]?.url === 'https://mastermind.prochat.tools', 'OpenAPI server must be the public Workbench origin')
+  assert(schema.servers[0]?.url === 'https://your-mastermind-domain.example', 'Committed OpenAPI server must use the documented self-hosted placeholder')
   assert(!schema.servers.some(server => /localhost|127\.0\.0\.1/i.test(String(server?.url || ''))), 'OpenAPI must not advertise loopback servers')
   assert(schema.components && typeof schema.components === 'object' && !Array.isArray(schema.components), 'OpenAPI components must be an object')
   assert(schema.components.schemas && typeof schema.components.schemas === 'object' && !Array.isArray(schema.components.schemas), 'OpenAPI components.schemas must be an object')
@@ -200,7 +200,8 @@ function ensureSchemaRules(schema) {
   assert(readProps.maxMatches?.maximum <= 10, 'grep_context maxMatches must be capped at 10')
   assert(readContext.description.includes('skip status'), 'readMastermindContext must skip status when the source is already known')
   assert(readContext.description.includes('Never use runMastermindCommand as a generic content preflight'), 'readMastermindContext must own ordinary content routing')
-  assert(readProps.sourceId?.description.includes('Mastermind Private maps to prochattools-mastermind'), 'source routing must preserve the Workbench Private exact ID mapping')
+  assert(readProps.sourceId?.description.includes('getMastermindStatus include=sources'), 'source routing must require exact discovered IDs instead of a hard-coded owner mapping')
+  assert(!/private/i.test(readProps.sourceId.description) && !readProps.sourceId.description.includes('prochattools-'), 'read-context schema must not publish an owner-specific repository mapping')
 
   const runCommand = ops.find(op => op.operationId === 'runMastermindCommand')
   const commandContent = runCommand?.requestBody?.content?.['application/json']
@@ -234,7 +235,8 @@ function ensureSchemaRules(schema) {
   for (const required of ['sessionId', 'default', 'workspace', 'current', 'repo']) {
     assert(sourceDescription.includes(required), `runMastermindCommand sourceId guidance missing ${required}`)
   }
-  assert(sourceDescription.includes('Mastermind Private maps to prochattools-mastermind'), 'runMastermindCommand must preserve the Workbench Private exact ID mapping')
+  assert(sourceDescription.includes('getMastermindStatus include=sources'), 'runMastermindCommand must require exact discovered source IDs')
+  assert(!/private/i.test(sourceDescription) && !sourceDescription.includes('prochattools-'), 'runMastermindCommand schema must not publish an owner-specific repository mapping')
   assert(runCommand.description.includes('not generic repository/content preflight'), 'runMastermindCommand must not be the generic repository content route')
   assert(commandProps.commandKind.description.includes('Do not use commands as a generic content/status preflight'), 'runMastermindCommand commandKind must reject generic content preflight routing')
   assert(!Object.prototype.hasOwnProperty.call(commandContent || {}, 'examples'), 'Generated schema must not expose command examples')
@@ -448,9 +450,9 @@ function ensureFocusedModeGuardrails() {
   assert(safeAccessText.includes("allowedRoots: ['**']"), 'write policy must use the connected repository as its scope')
   assert(safeAccessText.includes("blockedGlobs: ['.env', '.env.*'"), 'write policy must keep environment files blocked')
   assert(safeAccessText.includes('evaluateConnectedRepositoryPath'), 'write policy must use the centralized connected-repository deny policy')
-  assert(instructionsText.includes('Activate Workbench'), 'instructions must define natural Workbench activation')
+  assert(instructionsText.includes('Activate Mastermind'), 'instructions must define natural Mastermind activation')
   assert(instructionsText.includes('normalizing common separators'), 'instructions must normalize common repository-name separators')
-  assert(instructionsText.includes('legacy hyphenated Workbench Private label'), 'instructions must cover the hyphen/space repository-name variant')
+  assert(instructionsText.includes('legacy hyphenated Workbench label'), 'instructions must cover the legacy hyphen/space repository-name variant')
   assert(instructionsText.includes('Never guess between matches'), 'instructions must require explicit disambiguation')
 
   const focusedReadFile = path.join(ROOT, 'packages/cli/src/agent/focused-read.ts')
@@ -526,6 +528,9 @@ function ensureWorkbenchRunModel() {
 
   const serverText = fs.readFileSync(path.join(ROOT, 'packages/cli/src/agent/server.ts'), 'utf8')
   assert(serverText.includes("'/api/workbench-runs/active'"), 'Local server must expose the active-run endpoint')
+  assert(serverText.includes("'/api/workbench-runs/push'") && serverText.includes('pushCompletedWorkbenchRun'), 'Local server must expose the governed completed-run push endpoint')
+  const actionText = fs.readFileSync(path.join(ROOT, 'apps/web/src/lib/actions/gpt.ts'), 'utf8')
+  assert(actionText.includes("changeType === 'push_run'") && actionText.includes("'/api/workbench-runs/push'"), 'the existing Custom GPT Action must dispatch push_run through the governed endpoint')
 
   const routeText = fs.readFileSync(path.join(ROOT, 'apps/web/src/app/api/actions/read-context/route.ts'), 'utf8')
   assert(routeText.includes("mode === 'active_run'"), 'Internal read-context route must retain active_run support')
@@ -543,11 +548,19 @@ function ensureWorkbenchRunModel() {
   }
   const applySchema = schema.paths?.['/api/actions/apply-file-change']?.post?.requestBody?.content?.['application/json']?.schema
   const changeTypes = applySchema?.properties?.changeType?.enum || []
-  assert(JSON.stringify(changeTypes) === JSON.stringify(['create', 'overwrite', 'patch', 'append', 'delete_file', 'move', 'create_run', 'resume_run', 'close_run']), 'OpenAPI schema must expose direct file and bounded run-lifecycle changeTypes')
-  assert(JSON.stringify(Object.keys(applySchema?.properties || {}).sort()) === JSON.stringify(['allowMultiple', 'autoCommit', 'changeType', 'confirmationToken', 'confirmedByUser', 'content', 'documentationPath', 'dryRun', 'find', 'goal', 'goalDispatch', 'maxIterations', 'path', 'reason', 'replace', 'runId', 'sourceId', 'summary', 'to'].sort()), 'applyMastermindFileChange must expose only bounded file/lifecycle properties')
+  assert(JSON.stringify(changeTypes) === JSON.stringify(['create', 'overwrite', 'patch', 'append', 'delete_file', 'move', 'create_run', 'resume_run', 'close_run', 'push_run']), 'OpenAPI schema must expose direct file and bounded run-lifecycle changeTypes')
+  assert(applySchema?.properties?.changeType?.description?.includes('only when the exact goal recorded push authority'), 'push_run must be documented as requiring exact recorded goal authority')
+  assert(applySchema?.properties?.runId?.description?.includes('push_run'), 'push_run must require an explicit durable run ID')
+  assert(applySchema.additionalProperties === false && !applySchema.properties.force, 'push_run must not expose force-push controls')
+  const pushImplementation = fs.readFileSync(path.join(ROOT, 'packages/cli/src/agent/workbench-run-push.ts'), 'utf8')
+  assert(pushImplementation.includes("commandKind: 'git_push'") && pushImplementation.includes('governedPush: true'), 'authorized Builder push must use the governed Git command path')
+  assert(!pushImplementation.includes('--force') && !pushImplementation.includes('--force-with-lease'), 'authorized Builder push must not contain force-push arguments')
+  assert(JSON.stringify(Object.keys(applySchema?.properties || {}).sort()) === JSON.stringify(['allowMultiple', 'autoCommit', 'changeType', 'confirmationToken', 'confirmedByUser', 'content', 'documentationPath', 'dryRun', 'find', 'goal', 'goalDispatch', 'maxIterations', 'path', 'reason', 'replace', 'roadmapPhases', 'runId', 'sourceId', 'summary', 'to'].sort()), 'applyMastermindFileChange must expose only bounded file/lifecycle properties')
   const goalDispatch = applySchema?.properties?.goalDispatch
   assert(goalDispatch?.type === 'object' && goalDispatch.additionalProperties === false, 'applyMastermindFileChange goalDispatch must be a strict object')
   assert(goalDispatch.description?.includes('readOnly=true') && goalDispatch.description?.includes('steps to []'), 'goalDispatch must explain the read-only empty-steps shape')
+  assert(goalDispatch.description?.includes('continueRoadmap=true'), 'goalDispatch must explain multi-task roadmap continuation')
+  assert(goalDispatch.properties?.continueRoadmap?.type === 'boolean' && goalDispatch.properties.continueRoadmap.description?.includes('remains active'), 'goalDispatch must expose the strict multi-task continuation flag')
   assert(JSON.stringify(goalDispatch.required || []) === JSON.stringify(['version', 'expectedOutcome', 'scope', 'confirmationPolicy', 'terminalResult', 'steps']), 'goalDispatch must require its bounded dispatch manifest')
   assert(goalDispatch.properties?.version?.enum?.[0] === 1, 'goalDispatch version must be exactly 1')
   assert(goalDispatch.properties?.scope?.description?.includes('directory prefixes'), 'goalDispatch scope must allow bounded directory prefixes')
@@ -557,6 +570,9 @@ function ensureWorkbenchRunModel() {
   assert(goalDispatch.properties?.reads?.maxItems <= 5, 'goalDispatch reads must be capped at 5')
   assert(goalDispatch.properties?.commands?.maxItems <= 3, 'goalDispatch commands must be capped at 3')
   assert(goalDispatch.properties?.commit?.additionalProperties === false, 'goalDispatch commit policy must be strict')
+  const roadmapPhases = applySchema?.properties?.roadmapPhases
+  assert(roadmapPhases?.type === 'array' && roadmapPhases.maxItems <= 20, 'create_run must expose a bounded persisted roadmap')
+  assert(roadmapPhases.items?.additionalProperties === false && roadmapPhases.items?.properties?.tasks?.items?.additionalProperties === false, 'roadmap phases and tasks must use strict object schemas')
   for (const field of ['goal', 'runId', 'summary']) {
     assert(applySchema?.properties?.[field], `applyMastermindFileChange must expose lifecycle field ${field}`)
   }
@@ -928,6 +944,18 @@ function ensureWorkbenchRunModel() {
 }
 
 async function main() {
+  const publicEndpointGuidanceFiles = [
+    'README.md',
+    'docs/installation.md',
+    'apps/web/src/app/dashboard/components/DashboardOnboarding.tsx',
+    'apps/web/src/app/dashboard/components/WorkflowSurface.tsx',
+    'apps/web/src/lib/actions/retired-agent-actions.ts'
+  ]
+  for (const relativePath of publicEndpointGuidanceFiles) {
+    const content = fs.readFileSync(path.join(ROOT, relativePath), 'utf8')
+    assert(!/https:\/\/[a-z0-9-]+\.prochat\.tools/i.test(content), `${relativePath} must not direct public users to an organization-managed hosted endpoint`)
+  }
+
   const schema = readJson(DOCS_SCHEMA_FILE)
   ensureSchemaRules(schema)
   const instructions = ensureInstructions()

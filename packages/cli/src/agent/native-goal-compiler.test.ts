@@ -9,6 +9,7 @@ const emptySearcher = { searchBounded: () => ({ results: [], sourceWarnings: [],
 
 test('classifies read-only and mutation intent without granting authority', () => {
   assert.equal(classifyNativeGoal('Inspect why the tests fail and explain the cause.'), 'read_only')
+  assert.equal(classifyNativeGoal('Build a substantial feature across the project.'), 'implementation')
   assert.equal(classifyNativeGoal('Fix the source registration bug and run the tests.'), 'implementation')
   assert.equal(classifyNativeGoal('Fix this, validate it, and commit it.'), 'commit')
   assert.equal(classifyNativeGoal('Push the release.'), 'push')

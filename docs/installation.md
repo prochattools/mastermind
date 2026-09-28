@@ -1,90 +1,168 @@
-# Install Mastermind
+# Install and configure Mastermind
 
-Mastermind is source-distributed. The normal macOS experience is the passive
-menu-bar companion; this guide also covers its advanced dashboard/CLI paths
-and Custom GPT setup.
+This guide installs the source-distributed, owner-local runtime. It does not
+deploy a hosted service or create an HTTPS tunnel for you.
 
 ## Prerequisites
 
-- Node.js and pnpm compatible with the repository toolchain.
-- Git for source management and commits.
-- A local repository, folder, or knowledge source you want to connect.
-- macOS for the native application.
+- Node.js 20.20.2 or newer in the 20.x line. The MCP workspace package
+  declares `>=20.20.2 <21`.
+- pnpm 10.33.0, pinned by the root `packageManager` field and validated with
+  the committed lockfile.
+- Git.
+- Docker Engine and Docker Compose for the full local relay stack.
+- OpenSSL for generating local random credentials.
+- A repository or folder you own and intend to authorize.
+- For ChatGPT-hosted Actions, an HTTPS origin that ChatGPT can reach.
 
-## Source checkout
+## Clone, install, and build
 
 ```bash
 git clone https://github.com/prochattools/mastermind.git
 cd mastermind
-pnpm install
-pnpm --dir packages/cli build
-pnpm --dir packages/cli type-check
+npm install --global pnpm@10.33.0
+pnpm install --frozen-lockfile
+pnpm build
+pnpm type-check
 ```
 
-The CLI package exposes `mastermind`. `workbench` and `buildflow` remain
-compatibility aliases for existing installations.
+The public lockfile is committed. Keep `--frozen-lockfile` so dependency
+installation fails instead of silently changing it.
 
-## Advanced local runtime
+## Register the repository
 
-Start and verify the local dashboard/runtime from the repository root when
-advanced workspace or support access is needed:
+The CLI stores its source configuration under `~/.mastermind` by default.
+Initialize it, then register only the exact folder you want Mastermind to use:
+
+```bash
+node packages/cli/dist/bin/workbench.js init
+node packages/cli/dist/bin/workbench.js connect /path/to/repository
+```
+
+The initial indexing step can take time on a large repository. Check the
+selected source and its status before asking an AI client to make changes.
+
+## Configure local credentials
+
+Create a random Action Token using a password manager or `openssl rand -hex 32`.
+Keep it private; you will enter the same value in the Custom GPT bearer-auth
+settings. Store it in the owner configuration file with restrictive
+permissions. The following Bash prompt does not echo the value:
+
+```bash
+install -d -m 700 "$HOME/.config/mastermind"
+read -r -s -p "Mastermind Action Token: " ACTION_TOKEN
+printf '\n'
+(umask 077; printf 'MASTERMIND_ACTION_TOKEN=%s\n' "$ACTION_TOKEN" > "$HOME/.config/mastermind/runtime.env")
+unset ACTION_TOKEN
+chmod 600 "$HOME/.config/mastermind/runtime.env"
+```
+
+Mastermind rejects a token file that is a symlink, owned by another user, or
+accessible to group/other users.
+
+The relay reads a separate owner-local environment file. Generate distinct
+random admin and proxy tokens; do not reuse the Action Token:
+
+```bash
+mkdir -p packages/bridge
+chmod 700 packages/bridge
+(umask 077; printf 'RELAY_ADMIN_TOKEN=%s\nRELAY_PROXY_TOKEN=%s\nRELAY_ENABLE_DEFAULT_TOKENS=false\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > packages/bridge/.env.relay)
+chmod 600 packages/bridge/.env.relay
+```
+
+`packages/bridge/.env.relay` is ignored by Git. Keep both local credential
+files backed up only in an approved password manager or secure owner backup;
+never add them to a commit.
+
+## Start and verify
+
+`pnpm local:start` uses the managed local lifecycle. It builds runtime
+packages, checks owner configuration, and manages the local agent, relay, and
+web services on ports 3052, 3053, and 3054. The relay is bound to loopback.
+Do not run it if another Mastermind instance using those services should remain
+running.
 
 ```bash
 pnpm local:start
 pnpm local:verify
+curl -fsS http://127.0.0.1:3054/api/unified-health
+curl -fsS http://127.0.0.1:3054/api/openapi
 ```
 
-The runtime stores source configuration and operational state locally. On the
-native macOS path, repository/worktree discovery and indexing are automatic;
-routine users do not manually activate repositories or press an Index button.
-The dashboard and CLI remain available for advanced administration and
-diagnostics. A stale index is a navigation aid, not proof that a file is
-current.
-
-## Native macOS path
-
-The native application is the fast local path on macOS. Build and install it
-through the controlled lifecycle:
+The unified health endpoint returns HTTP 200 only when the agent, relay, and
+web API are all reachable. The OpenAPI endpoint is a separate schema check.
+Stop the managed local stack with:
 
 ```bash
-pnpm macos:build
-pnpm macos:prepare-owner-local
-pnpm macos:install
-pnpm macos:status
-pnpm macos:doctor
+pnpm local:stop
 ```
 
-The local ingress is `http://127.0.0.1:3154`. `macos:status` checks the
-installed app, owner-local helper, portable host, and ingress. Run
-`macos:doctor` when one of those components is unavailable.
+The historical `pnpm start:prod` command is retained as a compatibility alias
+for the same managed lifecycle. It does not kill arbitrary processes by port.
+This is an owner-local deployment, not a hosted production installer.
 
-The native install command consumes the generated owner-local release
-manifest. It is intended for a local macOS owner and may require normal macOS
-authorization for the app and helper lifecycle.
+## Connect a Custom GPT
 
-## Custom GPT setup
+The public hosted ChatGPT integration in this release is Custom GPT Actions.
+The five-operation schema is served at `/api/openapi`; the static copy is
+`docs/openapi.chatgpt.json`.
 
-1. Start the local runtime or use an HTTPS endpoint you control.
-2. Open `/api/openapi` or the checked-in `docs/openapi.chatgpt.json` schema.
-3. Import the schema into the Custom GPT Action editor.
-4. Configure bearer authentication with the owner-configured Action Token.
-5. Use the instructions in `docs/CUSTOM_GPT_INSTRUCTIONS.md`.
-6. Test status, one exact read, a write dry run, and then an approved write.
+1. Publish the runtime behind a TLS-terminating HTTPS reverse proxy or a
+   trusted tunnel configured by you. Keep the Action API authenticated.
+2. Set `PUBLIC_ACTION_ORIGIN=https://your-domain.example` for the web service.
+   Use only the origin: no path, query, or fragment. HTTPS is required outside
+   loopback.
+3. Rebuild/restart the web service through the managed lifecycle, then verify
+   that `/api/openapi` advertises your configured origin.
+4. Import `https://your-domain.example/api/openapi` in the Custom GPT Action
+   editor and configure bearer authentication with your Action Token.
+5. Use `docs/CUSTOM_GPT_INSTRUCTIONS.md`. Verify status and one bounded read
+   before attempting a guarded write.
 
-Use this canonical endpoint for the current public deployment:
+The checked-in schema uses `https://your-mastermind-domain.example` as a
+placeholder. Replace it with your own reachable HTTPS origin; never point a
+hosted Action at a private localhost address.
 
-```text
-https://mastermind.prochat.tools
-```
+This release does not contain the staging Lab remote Plugin/App OAuth
+transport. ChatGPT plan, workspace, and account permissions can limit whether
+Custom GPT Actions are available; repository software cannot grant those
+platform features.
 
-`https://workbench.prochat.tools` is retired. Workbench source and session
-identifiers remain logical compatibility aliases inside the canonical service.
-ChatGPT must be able to reach the configured server over HTTPS; localhost is
-for local inspection and local clients.
+## Upgrade
 
-## First safe operation
+Back up the repository and owner configuration first. Review the release notes
+and migration guidance for the target version, fetch the desired public tag,
+and update with a fast-forward-only operation. Reinstall dependencies with
+`pnpm install --frozen-lockfile`, run `pnpm build` and `pnpm type-check`,
+then use `pnpm local:start` and `pnpm local:verify`. Do not overwrite local
+changes or configuration as part of an upgrade.
 
-Start with `getMastermindStatus` using `include=sources` when the source is
-unknown. Select one exact enabled `sourceId`, then call
-`readMastermindContext` with a bounded mode. Use `dryRun` before an unfamiliar
-write and commit only the exact paths the user approved.
+## Stop and uninstall
+
+Stop only Mastermind-managed services with `pnpm local:stop`. Back up any
+repositories, evidence, and relay data you want to retain before removing
+files. Relay state is stored in the Compose-managed volume; `local:stop`
+does not delete that volume. Remove it only after identifying the exact volume
+and confirming the backup. Remove the source checkout only after preserving
+your own changes.
+
+## Common setup failures
+
+- **Unsupported Node version:** use Node 20.20.2 or later within Node 20.x;
+  Node 21+ is outside the declared MCP engine range.
+- **Frozen install reports a lockfile mismatch:** use the repository's pnpm
+  workspace lockfile and do not regenerate it with another package manager.
+- **Action token rejected:** check that the file contains one canonical
+  `MASTERMIND_ACTION_TOKEN` assignment and has mode `0600`.
+- **Relay configuration missing:** create `packages/bridge/.env.relay` as
+  above, or point `RELAY_ENV_FILE` at an equivalent protected file.
+- **Port already occupied:** inspect the existing process and use the
+  Mastermind lifecycle commands for the instance that owns it. Do not kill an
+  arbitrary process to free a port.
+- **OpenAPI advertises the wrong host:** configure
+  `PUBLIC_ACTION_ORIGIN` with the public HTTPS origin, restart the web
+  service, and re-fetch `/api/openapi`.
+- **ChatGPT cannot connect:** confirm external HTTPS reachability, TLS,
+  bearer-token configuration, and that the schema server URL matches the
+  reachable origin exactly.

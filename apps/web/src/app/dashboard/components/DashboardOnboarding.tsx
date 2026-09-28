@@ -6,7 +6,7 @@ import { DashboardButton } from './ui/DashboardButton'
 import { DashboardPanel } from './ui/DashboardPanel'
 import { DashboardStatusBadge } from './ui/DashboardStatusBadge'
 
-const ACTION_ENDPOINT = 'https://mastermind.prochat.tools'
+const ACTION_SCHEMA_GUIDANCE = 'https://your-domain.example/api/openapi'
 const ACTIONS = ['Status', 'Read context', 'Apply file change', 'Commit changes', 'Run command']
 
 function stepTone(state: SetupStepState): 'neutral' | 'good' | 'warn' | 'bad' {
@@ -90,7 +90,7 @@ export function DashboardOnboarding({
               </div>
               <p className="mt-3 text-sm font-semibold text-mm-text">{index + 1}. {step.title}</p>
               <p className="mt-1 text-xs leading-5 text-mm-muted">{step.detail}</p>
-              {step.id === 'chatgpt' ? <p className="mt-2 break-all font-mono text-[10px] text-mm-muted">{ACTION_ENDPOINT}</p> : null}
+              {step.id === 'chatgpt' ? <p className="mt-2 break-all font-mono text-[10px] text-mm-muted">{ACTION_SCHEMA_GUIDANCE}</p> : null}
             </li>
           ))}
         </ol>

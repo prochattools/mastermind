@@ -17,6 +17,7 @@ export type ContextBrokerOptions = {
   sources?: KnowledgeSource[]
   sourceLoader?: () => KnowledgeSource[]
   storeOptions?: ContextIntelligenceStoreOptions
+  targetPathsClean?: boolean
   resolver?: Omit<ContextResolverOptions, 'sources' | 'sourceLoader' | 'storeOptions'>
   observer?: Omit<RepositoryHealthObserverOptions, 'sources' | 'sourceLoader'>
   indexRecordLoader?: RepositoryHealthObserverOptions['indexRecordLoader']
@@ -157,7 +158,7 @@ export function authorizeContextOperation(sourceId: string, operation: 'mutation
   if (!session.sourceIds.includes(sourceId)) return { ok: false, code: 'source_not_active', message: `Source "${sourceId}" is not active in the confirmed context session.` }
   const prepared = prepareAuthorizedContext(sourceId, 'execution-context', options)
   if (!prepared.ok) return { ok: false, code: 'source_unavailable', message: 'message' in prepared ? prepared.message : 'Repository context could not be prepared.' }
-  const policy = evaluateFreshnessPolicy({ health: prepared.health, operation, explicitOverride }, { now: options.storeOptions?.now })
+  const policy = evaluateFreshnessPolicy({ health: prepared.health, operation, explicitOverride, targetPathsClean: options.targetPathsClean }, { now: options.storeOptions?.now })
   if (policy.decision === 'block') return { ok: false, code: 'freshness_blocked', message: policy.blockReason || 'Freshness policy blocked the operation.', policy }
   return {
     ok: true,

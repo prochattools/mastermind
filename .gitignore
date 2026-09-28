@@ -6,6 +6,7 @@ build/
 .env
 .env.local
 .env.*.local
+packages/bridge/.env.relay
 apps/web/.env.local.BAK
 *.log
 .DS_Store

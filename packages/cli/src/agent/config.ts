@@ -23,8 +23,6 @@ const GIT_METADATA_TIMEOUT_MS = 1500
 const GIT_METADATA_CACHE_TTL_MS = 5 * 60_000
 
 const gitMetadataCache = new Map<string, { data: Partial<KnowledgeSource>; expiresAt: number }>()
-const sourceIndexBindingCache = new Map<string, { data: SourceIndexBinding | undefined; expiresAt: number }>()
-const SOURCE_INDEX_BINDING_CACHE_TTL_MS = 2_000
 const sourceIdentityResolver = createSourceIdentityResolver()
 
 export function resolveConfiguredSourceId(sourceId: string, sources: readonly KnowledgeSource[] = getSourcesSafe({ refreshGitMetadata: false, includeIndexState: false })): string {
@@ -48,12 +46,6 @@ export function clearGitMetadataCache(sourcePath?: string): void {
     gitMetadataCache.delete(expanded)
   } else {
     gitMetadataCache.clear()
-  }
-  if (sourcePath) {
-    const configured = loadConfig()?.sources?.find(item => expandTilde(item.path) === expandTilde(sourcePath))
-    if (configured) sourceIndexBindingCache.delete(configured.id)
-  } else {
-    sourceIndexBindingCache.clear()
   }
 }
 
@@ -266,8 +258,10 @@ function meaningfulWorktreeIdentity(canonicalPath: string, revision: string | un
 
 /** Bind an index to the canonical source path, Git HEAD/worktree state, and scan policy. */
 export function getSourceIndexBinding(sourceId: string): SourceIndexBinding | undefined {
-  const cached = sourceIndexBindingCache.get(sourceId)
-  if (cached && cached.expiresAt > Date.now()) return cached.data
+  // Do not cache this binding: readiness projection must observe a Git HEAD,
+  // branch, or meaningful worktree change immediately. The caller already
+  // requests one source at a time, so this avoids the stale-Ready window that
+  // a process-wide TTL cache creates without reintroducing an N-source sweep.
   const config = loadConfig()
   // Binding one source must not hydrate Git metadata for every configured
   // source. This function is used by readiness projection and startup
@@ -275,10 +269,7 @@ export function getSourceIndexBinding(sourceId: string): SourceIndexBinding | un
   const source = config
     ? getAllConfiguredSources(config, { refreshGitMetadata: false }).find(item => item.id === sourceId)
     : undefined
-  if (!source) {
-    sourceIndexBindingCache.set(sourceId, { data: undefined, expiresAt: Date.now() + SOURCE_INDEX_BINDING_CACHE_TTL_MS })
-    return undefined
-  }
+  if (!source) return undefined
   let canonicalPath = expandTilde(source.path)
   try { canonicalPath = fs.realpathSync(canonicalPath) } catch { /* the scanner will report the precise I/O failure */ }
   const sourceRevision = runGit(source.path, ['rev-parse', 'HEAD'])
@@ -294,7 +285,6 @@ export function getSourceIndexBinding(sourceId: string): SourceIndexBinding | un
     indexPolicyIdentity: INDEX_SCAN_POLICY_ID,
     indexSchemaVersion: INDEX_SCHEMA_VERSION
   }
-  sourceIndexBindingCache.set(sourceId, { data: binding, expiresAt: Date.now() + SOURCE_INDEX_BINDING_CACHE_TTL_MS })
   return binding
 }
 

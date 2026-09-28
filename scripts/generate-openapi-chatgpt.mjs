@@ -7,7 +7,7 @@ import { applyGoalDispatchSchema } from './openapi-goal-dispatch.mjs'
 // GPT Actions run outside the owner Mac. The imported schema must advertise
 // the public tunnel, while LOCAL_DASHBOARD_BASE_URL remains an explicit
 // override for local contract tests.
-const BASE_URL = process.env.LOCAL_DASHBOARD_BASE_URL || process.env.PUBLIC_BASE_URL || 'https://mastermind.prochat.tools'
+const BASE_URL = process.env.LOCAL_DASHBOARD_BASE_URL || process.env.PUBLIC_BASE_URL || ''
 const OUTPUT_FILE = path.resolve(process.cwd(), 'docs/openapi.chatgpt.json')
 const CANONICAL_SOURCE_FILE = path.resolve(process.cwd(), 'apps/web/src/lib/openapi-chatgpt.json')
 const FROM_SOURCE = process.argv.includes('--from-source')
@@ -15,7 +15,7 @@ const FROM_SOURCE = process.argv.includes('--from-source')
 function assertGeneratedSchema(schema) {
   const fileChangeSchema = schema?.paths?.['/api/actions/apply-file-change']?.post?.requestBody?.content?.['application/json']?.schema
   const fileChangeTypes = fileChangeSchema?.properties?.changeType?.enum || []
-  for (const changeType of ['create_run', 'resume_run', 'close_run']) {
+  for (const changeType of ['create_run', 'resume_run', 'close_run', 'push_run']) {
     if (!fileChangeTypes.includes(changeType)) throw new Error(`Generated schema is stale: ${changeType} lifecycle operation is missing`)
   }
   for (const field of ['goal', 'runId', 'summary']) {
@@ -70,23 +70,54 @@ function assertGeneratedSchema(schema) {
   }
 }
 
+function sanitizePublicSourceGuidance(schema) {
+  const sourceIdDescriptions = [
+    schema?.paths?.['/api/actions/read-context']?.post?.requestBody?.content?.['application/json']?.schema?.properties?.sourceId,
+    schema?.paths?.['/api/actions/apply-file-change']?.post?.requestBody?.content?.['application/json']?.schema?.properties?.sourceId,
+    schema?.paths?.['/api/actions/commit-changes']?.post?.requestBody?.content?.['application/json']?.schema?.properties?.sourceId,
+    schema?.paths?.['/api/actions/run-command']?.post?.requestBody?.content?.['application/json']?.schema?.properties?.command?.properties?.sourceId
+  ]
+  for (const sourceId of sourceIdDescriptions) {
+    if (!sourceId || typeof sourceId !== 'object') continue
+    sourceId.description = 'Required exact enabled source ID. If it is unknown, discover it once with getMastermindStatus include=sources. Never infer or substitute an ID from a repository label or chat context.'
+  }
+
+  const commandSourceId = schema?.paths?.['/api/actions/run-command']?.post?.requestBody?.content?.['application/json']?.schema?.properties?.command?.properties?.sourceId
+  if (commandSourceId) {
+    commandSourceId.description = 'Exact enabled source ID returned by getMastermindStatus include=sources. Use the active sessionId; never substitute default, workspace, current, or repo.'
+  }
+  const readContext = schema?.paths?.['/api/actions/read-context']?.post
+  if (readContext) {
+    readContext.description = 'Read repository content; prefer prepare_task_context. If the exact source ID is already known, call readMastermindContext directly and skip status. Otherwise discover it once with getMastermindStatus include=sources. Never use runMastermindCommand as a generic content preflight.'
+    delete readContext.requestBody?.content?.['application/json']?.examples
+  }
+  return schema
+}
+
 async function main() {
   const schema = FROM_SOURCE
     ? JSON.parse(fs.readFileSync(CANONICAL_SOURCE_FILE, 'utf8'))
     : await (async () => {
+      if (!BASE_URL) throw new Error('Set LOCAL_DASHBOARD_BASE_URL or PUBLIC_BASE_URL, or use --from-source to generate the placeholder schema.')
       const response = await fetch(`${BASE_URL}/api/openapi`)
       if (!response.ok) throw new Error(`Failed to fetch schema from ${BASE_URL}: ${response.status}`)
       const contentType = response.headers.get('content-type') || ''
       if (!contentType.includes('application/json')) throw new Error(`Expected JSON schema, got ${contentType}`)
       return response.json()
     })()
+  if (FROM_SOURCE) schema.servers = [{ url: 'https://your-mastermind-domain.example' }]
   applyGoalDispatchSchema(schema)
+  sanitizePublicSourceGuidance(schema)
   assertGeneratedSchema(schema)
   const serialized = `${JSON.stringify(schema)}\n`
-  const temporaryFile = `${OUTPUT_FILE}.tmp-${process.pid}`
-  fs.writeFileSync(temporaryFile, serialized, { encoding: 'utf8', mode: 0o600 })
-  fs.renameSync(temporaryFile, OUTPUT_FILE)
-  console.log(`Wrote verified ${path.relative(process.cwd(), OUTPUT_FILE)} from ${FROM_SOURCE ? 'canonical source' : 'live endpoint'} (${Buffer.byteLength(serialized, 'utf8')} bytes)`)
+  const writeAtomically = (filePath) => {
+    const temporaryFile = `${filePath}.tmp-${process.pid}`
+    fs.writeFileSync(temporaryFile, serialized, { encoding: 'utf8', mode: 0o600 })
+    fs.renameSync(temporaryFile, filePath)
+  }
+  writeAtomically(OUTPUT_FILE)
+  if (FROM_SOURCE) writeAtomically(CANONICAL_SOURCE_FILE)
+  console.log(`Wrote verified ${path.relative(process.cwd(), OUTPUT_FILE)}${FROM_SOURCE ? ` and ${path.relative(process.cwd(), CANONICAL_SOURCE_FILE)}` : ''} from ${FROM_SOURCE ? 'canonical source' : 'live endpoint'} (${Buffer.byteLength(serialized, 'utf8')} bytes)`)
 }
 
 main().catch((error) => {

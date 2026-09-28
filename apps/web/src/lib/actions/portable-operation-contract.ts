@@ -69,7 +69,7 @@ export interface WorkbenchOperationRequest<TPayload = unknown> {
   confirmationToken?: string
   expectedHead?: string
   protectedPaths?: string[]
-  caller?: { ingress: 'http' | 'cli' | 'native' | 'test'; client?: string }
+  caller?: { ingress: 'http' | 'cli' | 'native' | 'test'; client?: string; origin?: 'action' }
   payload: TPayload
 }
 

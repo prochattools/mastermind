@@ -50,15 +50,25 @@ function readFileStrict(file: string, expectedUid?: number): string | undefined 
 
 function parseTransport(text: string | undefined): WorkbenchTransport {
   if (text === undefined) return 'typescript_agent'
-  let value: WorkbenchTransport | undefined
+  let canonicalValue: WorkbenchTransport | undefined
+  let legacyValue: WorkbenchTransport | undefined
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
-    const match = line.match(/^(?:MASTERMIND_TRANSPORT|WORKBENCH_TRANSPORT)=(typescript_agent|native_helper)$/)
-    if (!match || value !== undefined) fail('CONFIG_INVALID')
-    value = match[1] as WorkbenchTransport
+    const match = line.match(/^(MASTERMIND_TRANSPORT|WORKBENCH_TRANSPORT)=(typescript_agent|native_helper)$/)
+    if (!match) fail('CONFIG_INVALID')
+    const key = match[1]
+    const value = match[2] as WorkbenchTransport
+    if (key === TRANSPORT_KEY) {
+      if (canonicalValue !== undefined) fail('CONFIG_INVALID')
+      canonicalValue = value
+    } else {
+      if (legacyValue !== undefined) fail('CONFIG_INVALID')
+      legacyValue = value
+    }
   }
-  return value ?? 'typescript_agent'
+  if (canonicalValue !== undefined && legacyValue !== undefined && canonicalValue !== legacyValue) fail('CONFIG_INVALID')
+  return canonicalValue ?? legacyValue ?? 'typescript_agent'
 }
 
 export function resolveWorkbenchTransportConfigPath(homeDir = os.userInfo().homedir): string {

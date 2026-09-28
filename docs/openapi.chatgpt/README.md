@@ -1,19 +1,22 @@
 # Mastermind Custom GPT Actions
 
-Use this guide to connect a Custom GPT to a reachable Mastermind endpoint.
+Use this guide to connect a Custom GPT to your own reachable Mastermind
+endpoint.
 
 ## Schema and endpoint
 
 Import `docs/openapi.chatgpt.json`, or fetch `/api/openapi` from the running
-endpoint. New configurations should use:
+endpoint. The checked-in schema's server URL is a placeholder. Configure
+`PUBLIC_ACTION_ORIGIN` to your HTTPS origin and import the live schema from:
 
 ```text
-https://mastermind.prochat.tools/api/openapi
+https://your-domain.example/api/openapi
 ```
 
-`https://workbench.prochat.tools/api/openapi` is retired and must not be used
-for imports. A localhost URL is suitable for local inspection, but
-ChatGPT-hosted Actions require the canonical HTTPS endpoint it can reach.
+Replace `your-domain.example` with the origin you control. A localhost URL is
+suitable only for local clients; ChatGPT-hosted Actions require an HTTPS
+endpoint reachable from ChatGPT. This release documents Custom GPT Actions,
+not the staging remote Plugin/App OAuth flow.
 
 ## Canonical operations
 

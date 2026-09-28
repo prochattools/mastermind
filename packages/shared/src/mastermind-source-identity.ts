@@ -20,23 +20,10 @@ export type SourceIdentityResolution =
 
 const BUILT_IN_ALIASES: readonly SourceIdentityAlias[] = [
   {
-    legacyId: 'prochattools-mastermind',
-    legacyLabel: 'Workbench Private',
-    canonicalId: 'prochattools-mastermind',
-    canonicalLabel: 'Mastermind Private'
-  },
-  {
-    legacyId: 'prochattools-workbench',
+    legacyId: 'workbench',
     legacyLabel: 'Workbench',
-    canonicalId: 'prochattools-mastermind',
+    canonicalId: 'mastermind',
     canonicalLabel: 'Mastermind'
-  },
-  {
-    legacyId: 'prochattools-mastermind-codex-recovered-v138-provider-dra',
-    legacyLabel: 'Workbench Private (codex/recovered-v138-provider-dra)',
-    canonicalId: 'prochattools-mastermind-codex-recovered-v138-provider-dra',
-    canonicalLabel: 'Mastermind Private (codex/recovered-v138-provider-dra)',
-    branch: 'codex/recovered-v138-provider-dra'
   }
 ]
 

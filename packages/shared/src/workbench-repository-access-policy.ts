@@ -5,8 +5,18 @@ export type RepositoryPathProtection = {
   hint: string
 }
 
-const PRIVATE_KEY_EXTENSIONS = new Set(['.pem', '.key', '.p12', '.pfx', '.ppk'])
+const PRIVATE_KEY_EXTENSIONS = new Set(['.pem', '.key', '.crt', '.der', '.p12', '.pfx', '.ppk', '.jks', '.keystore'])
 const PRIVATE_SECURITY_DIRECTORIES = new Set(['.ssh', '.gnupg', '.aws', '.azure', '.kube'])
+const PROTECTED_STORE_DIRECTORIES = new Set(['.private-config', 'secrets', 'secret', 'credentials', 'credential-store', 'token-store', 'password-store'])
+const SAFE_ENV_TEMPLATE_FILES = new Set([
+  '.env.example',
+  '.env.sample',
+  '.env.template',
+  '.env.local.example',
+  '.env.development.example',
+  '.env.production.example'
+])
+const SECRET_DATA_FILE_EXTENSIONS = new Set(['.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.txt', '.csv', '.properties', '.env'])
 
 function pathParts(value: string): string[] {
   return value.replace(/\\/g, '/').split('/').filter(Boolean)
@@ -16,7 +26,10 @@ export function normalizeRepositoryRelativePath(value: string): string {
   return value.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+/g, '/').trim()
 }
 
-export function evaluateConnectedRepositoryPath(requestedPath: string): RepositoryPathProtection | null {
+export function evaluateConnectedRepositoryPath(
+  requestedPath: string,
+  options: { allowSafeEnvironmentTemplates?: boolean } = {}
+): RepositoryPathProtection | null {
   const normalized = normalizeRepositoryRelativePath(requestedPath)
   const posix = requestedPath.replace(/\\/g, '/')
   const parts = pathParts(normalized)
@@ -49,16 +62,23 @@ export function evaluateConnectedRepositoryPath(requestedPath: string): Reposito
   }
 
   const lowerBasename = basename.toLowerCase()
-  const isEnvironmentFile = lowerBasename === '.env' || lowerBasename.startsWith('.env.')
+  const isEnvironmentFile = lowerBasename === '.env' || lowerBasename.startsWith('.env.') || lowerBasename === '.envrc'
+  const isAllowedEnvironmentTemplate = options.allowSafeEnvironmentTemplates === true && SAFE_ENV_TEMPLATE_FILES.has(lowerBasename)
   const isPrivateKeyFile = PRIVATE_KEY_EXTENSIONS.has(lowerBasename.slice(lowerBasename.lastIndexOf('.')))
     || /^(id_(rsa|dsa|ecdsa|ed25519)|known_hosts)$/i.test(basename)
-  const isCredentialFile = /^(credentials?|secrets?|tokens?)([._-].*)?$/i.test(basename)
-    || /^(private[-_]?key|credential|secret|token)([._-].*)?$/i.test(lowerBasename)
+  const secretDataExtension = lowerBasename.slice(lowerBasename.lastIndexOf('.'))
+  const secretDataStem = lowerBasename.slice(0, lowerBasename.lastIndexOf('.'))
+  const isCredentialFile = /^(?:credentials?|secrets?|tokens?|passwords?|passwd|private[-_]?key|client[-_]?secret|service[-_]?account|api[-_]?keys?|access[-_]?tokens?|refresh[-_]?tokens?|auth[-_]?tokens?)$/i.test(basename)
+    || (SECRET_DATA_FILE_EXTENSIONS.has(secretDataExtension)
+      && /^(?:credentials?|secrets?|tokens?|passwords?|passwd|client[-_]?secret|service[-_]?account|api[-_]?keys?|access[-_]?tokens?|refresh[-_]?tokens?|auth[-_]?tokens?)(?:$|[._-])/i.test(secretDataStem))
+    || ['.netrc', '.npmrc', '.pypirc'].includes(lowerBasename)
+    || (normalized.toLowerCase() === '.docker/config.json')
   const isPrivateSecurityPath = parts.some(part => PRIVATE_SECURITY_DIRECTORIES.has(part.toLowerCase()))
+    || parts.some(part => PROTECTED_STORE_DIRECTORIES.has(part.toLowerCase()))
     || parts.some((part, index) => index > 0 && part.toLowerCase() === 'private' && parts[index - 1].toLowerCase() === 'ai')
     || parts.some((part, index) => index > 0 && part.toLowerCase() === 'secrets' && parts[index - 1].toLowerCase() === 'ai')
 
-  if (isEnvironmentFile || isPrivateKeyFile || isCredentialFile || isPrivateSecurityPath) {
+  if ((isEnvironmentFile && !isAllowedEnvironmentTemplate) || isPrivateKeyFile || isCredentialFile || isPrivateSecurityPath) {
     return {
       code: 'SECRET_PATH_BLOCKED',
       reason: 'protected_security_material',

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { appendAgentEvent } from './agent-events'
-import { createWorkbenchRun, getAgentJob, updateAgentJob, type AgentJob } from './agent-jobs'
+import { createWorkbenchRun, getAgentJob, updateAgentJob, type AgentJob, type AgentJobPhase } from './agent-jobs'
 import { scheduleWorkbenchPacket } from './workbench-packet-coordinator'
 import { getWorkbenchPacketResult, recordWorkbenchPacketResult } from './workbench-packet-results'
 import { preflightWorkbenchPacket, type WorkbenchGoalDispatch, type WorkbenchPacket, type WorkbenchPacketCommitPolicy, type WorkbenchPacketStep } from './workbench-packets'
@@ -73,6 +73,18 @@ function currentHead(sourceRoot: string): string {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: sourceRoot, encoding: 'utf8', timeout: 3_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 }
 
+function currentBranch(sourceRoot: string): string {
+  const branch = execFileSync('git', ['branch', '--show-current'], { cwd: sourceRoot, encoding: 'utf8', timeout: 3_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  if (!branch) throw new Error('An authorized push requires a named current Git branch.')
+  return branch
+}
+
+function exactRemoteUrl(sourceRoot: string, remote: string): string {
+  const urls = execFileSync('git', ['remote', 'get-url', '--push', '--all', remote], { cwd: sourceRoot, encoding: 'utf8', timeout: 3_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim().split(/\r?\n/).filter(Boolean)
+  if (urls.length !== 1) throw new Error('Push authorization requires exactly one configured push destination.')
+  return urls[0]
+}
+
 function compactTerminalResult(run: AgentJob, packetId: string, sourceId: string, sourceRoot: string): Record<string, unknown> | undefined {
   const result = getWorkbenchPacketResult(packetId)
   if (!result) return undefined
@@ -122,6 +134,12 @@ function normalizeDispatch(input: WorkbenchGoalDispatchInput): WorkbenchGoalDisp
   if (!expectedOutcome) throw new Error('goalDispatch.expectedOutcome is required')
   if (!Array.isArray(input.steps) || input.steps.length > 5) throw new Error('goalDispatch.steps must contain at most 5 bounded steps')
   if (input.commit?.enabled && input.commit.authorized !== true) throw new Error('goalDispatch commit requires explicit authorization')
+  if (input.push?.enabled === true) {
+    if (input.push.authorized !== true || input.confirmedByUser !== true) throw new Error('goalDispatch push requires explicit user authorization.')
+    if (input.commit?.enabled !== true || input.commit.authorized !== true) throw new Error('goalDispatch push requires an explicitly authorized commit.')
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(input.push.remote) || input.push.remote.startsWith('-')) throw new Error('goalDispatch push remote must be an exact safe remote name.')
+    if (!/^[A-Za-z0-9._/-]{1,160}$/.test(input.push.branch) || input.push.branch.startsWith('-') || input.push.branch.includes('..')) throw new Error('goalDispatch push branch must be an exact safe branch name.')
+  }
   if (input.confirmationPolicy === 'single_exact' && input.confirmedByUser !== true) throw new Error('goalDispatch requires the exact confirmation before execution')
   return {
     ...input,
@@ -149,6 +167,7 @@ export function dispatchWorkbenchGoal(params: {
   requestId?: string
   documentationPath?: string
   maxIterations?: number
+  roadmapPhases?: AgentJobPhase[]
   dispatch: WorkbenchGoalDispatchInput
   goalContext?: WorkbenchGoalContext
   codex?: { adapter: CodexDelegationAdapter; branch: string; ownerSessionId: string }
@@ -157,6 +176,15 @@ export function dispatchWorkbenchGoal(params: {
   const goal = boundedText(params.goal, 4_000)
   if (!goal) throw new Error('goal is required')
   const commit = dispatch.commit?.enabled ? dispatch.commit : undefined
+  const pushAuthority = dispatch.push?.enabled === true
+    ? {
+        remote: dispatch.push.remote,
+        branch: dispatch.push.branch,
+        localBranch: currentBranch(params.sourceRoot),
+        remoteUrlSha256: crypto.createHash('sha256').update(exactRemoteUrl(params.sourceRoot, dispatch.push.remote), 'utf8').digest('hex')
+      }
+    : undefined
+  const startingCommit = currentHead(params.sourceRoot)
   const created = createWorkbenchRun({
     sourceId: params.sourceId,
     goal,
@@ -165,12 +193,24 @@ export function dispatchWorkbenchGoal(params: {
     maxIterations: params.maxIterations,
     autoCommit: Boolean(commit?.enabled),
     autoPush: false,
+    startingCommit,
+    pushAuthority,
     autonomyLevel: 'hands_off_safe',
-    goalContext: params.goalContext
+    goalContext: params.goalContext,
+    roadmapPhases: params.roadmapPhases
   })
-  const run = created.run
+  let run = created.run
+  if (pushAuthority) {
+    if (run.pushAuthority && JSON.stringify(run.pushAuthority) !== JSON.stringify(pushAuthority)) {
+      throw new Error('This run already has different push authority; create a new explicitly authorized goal for another destination.')
+    }
+    if (!run.pushAuthority) {
+      if (!run.startingCommit) throw new Error('Push authority cannot be added because this run has no recorded starting commit.')
+      run = updateAgentJob(run.id, { pushAuthority, summary: `${run.summary} Push is authorized for the recorded remote and branch after the roadmap completes.` })
+    }
+  }
   const taskId = run.activeTaskId || `task-${sha({ runId: run.id, goal }).slice(0, 24)}`
-  const head = currentHead(params.sourceRoot)
+  const head = startingCommit
   const packetId = `goal-${sha({ runId: run.id, goal, dispatch, head }).slice(0, 32)}`
   const packet: WorkbenchPacket = {
     version: 1,

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "product": "Mastermind Local",
-  "version": "2.0.0-beta",
-  "sourceCommit": "5acced49312d28c488242cb6ec6a60e3fec09bc0",
-  "exportedAt": "2026-09-18T10:23:20+01:00",
+  "version": "2.0.0-beta.1",
+  "sourceCommit": "c0f3d11270bd9c6b5be1565c4e2c08bc32f30b04",
+  "exportedAt": "2026-09-28T00:27:57+01:00",
   "exportFormatVersion": 1,
   "license": "AGPL-3.0-only",
   "publicScope": "Mastermind Local",

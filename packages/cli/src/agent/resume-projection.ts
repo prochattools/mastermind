@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import type { AgentJob, AgentJobStatus, AgentAutonomyLevel } from './agent-jobs'
 import type { WorkbenchPacketRecord, WorkbenchPacketStatus } from './workbench-packet-store'
 
-export const RESUME_PROJECTION_SCHEMA_VERSION = 3 as const
+export const RESUME_PROJECTION_SCHEMA_VERSION = 4 as const
 
 export type ResumeValidationState = 'pending' | 'passed' | 'failed' | 'unknown'
 
@@ -143,9 +143,11 @@ export function buildResumeProjection(input: ResumeProjectionInput): ResumeProje
   const nextAction = boundedText(run.nextActions?.[0] || run.resumeState?.instructions?.[0], MAX_ACTION)
   const repository = boundedText(input.repository || run.sourceId, MAX_TITLE) || 'unknown'
   const allTasks = run.roadmapPhases.flatMap(item => item.tasks)
-  const completedOverall = allTasks.filter(item => item.status === 'completed' || item.status === 'skipped').length
+  const activeTasks = allTasks.filter(item => item.status !== 'skipped')
+  const completedOverall = activeTasks.filter(item => item.status === 'completed').length
   const phaseTasks = phase?.tasks || []
-  const completedPhase = phaseTasks.filter(item => item.status === 'completed' || item.status === 'skipped').length
+  const activePhaseTasks = phaseTasks.filter(item => item.status !== 'skipped')
+  const completedPhase = activePhaseTasks.filter(item => item.status === 'completed').length
   const taskProgress = task?.status === 'completed' || task?.status === 'skipped'
     ? progressMetric(1, 1)
     : progressMetric(0, 0)
@@ -212,8 +214,8 @@ export function buildResumeProjection(input: ResumeProjectionInput): ResumeProje
       ...(run.executionBudget.reasonCode ? { reasonCode: run.executionBudget.reasonCode } : {})
     },
     progress: {
-      overall: progressMetric(completedOverall, allTasks.length),
-      phase: progressMetric(completedPhase, phaseTasks.length),
+      overall: progressMetric(completedOverall, activeTasks.length),
+      phase: progressMetric(completedPhase, activePhaseTasks.length),
       task: taskProgress
     },
     currentPosition,

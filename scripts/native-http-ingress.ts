@@ -494,7 +494,7 @@ export function createNativeIngress(config: NativeIngressConfig): { server: http
     }
     const mutation = WORKBENCH_OPERATION_MUTATION_CLASS[actionOperationId] === 'mutation_capable'
     if (mutation) {
-      const fingerprint = buildNativeRequestFingerprint({ operationId: actionOperationId, sourceId, sessionId, payload })
+      const fingerprint = buildNativeRequestFingerprint({ callerOrigin: 'action', operationId: actionOperationId, sourceId, sessionId, payload })
       let admission
       try {
         admission = beginNativeRequest({ configDir, requestId, fingerprint, operationId: actionOperationId, sourceId, sessionId })

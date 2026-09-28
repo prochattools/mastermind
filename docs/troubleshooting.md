@@ -1,58 +1,58 @@
 # Troubleshoot Mastermind
 
-Start with the smallest diagnostic that answers the current question. Avoid
-repeating mutations when a status or evidence lookup can reconcile the state.
+Use the smallest read-only check that answers the current question. Reconcile
+persisted state before repeating a mutation or long-running request.
+
+## Local stack does not start
+
+1. Confirm Node is in the supported 20.x range and dependencies were installed
+   with the committed pnpm lockfile.
+2. Run `pnpm local:status` and inspect which service failed.
+3. Confirm ports 3052, 3053, and 3054 are free for this Mastermind instance.
+4. Confirm the owner Action Token file is present and mode `0600`.
+5. Confirm Docker Compose can read the protected relay environment file.
+
+Do not kill an arbitrary process to free a port. Use the lifecycle command for
+the instance that owns it.
 
 ## Custom GPT cannot connect
 
-1. Confirm the configured server is reachable over HTTPS.
-2. Confirm the schema uses `https://mastermind.prochat.tools` or another
-   endpoint you control.
-3. Confirm bearer authentication uses the owner-configured Action Token.
-4. Open `/health` and `/api/openapi` from the endpoint.
-5. Re-import the current schema after an operation contract change.
+1. Confirm the HTTPS origin is reachable from outside the owner machine.
+2. Confirm the reverse proxy/tunnel points to the local Action API and keeps
+   bearer authentication enabled.
+3. Set `PUBLIC_ACTION_ORIGIN` to the exact public HTTPS origin (no path,
+   query, or fragment), then restart the web service.
+4. Fetch `/api/openapi` again and verify its server URL matches that origin.
+5. Re-import the current schema and configure the owner Action Token as bearer
+   authentication.
 
-The former compatibility hostname `https://workbench.prochat.tools` is retired.
-Re-import the schema with the canonical Mastermind server URL instead.
+The committed OpenAPI file uses a placeholder. It is not a production endpoint.
+Hosted ChatGPT Actions cannot reach a private localhost address. Platform or
+account restrictions may also make Actions unavailable.
 
-## No source is available
+## No authorized source is available
 
-Run the local status/doctor path, register the source, and wait for source
-health/indexing to settle. Use `getMastermindStatus` with `include=sources`
-only when discovery is needed. Do not use `default`, `workspace`, `current`, or
-`repo` as a source ID.
+Register an owner-controlled folder with the CLI, then inspect status and
+source health. Remote requests must use the exact enabled source ID. Do not use
+`default`, `workspace`, `current`, or `repo` as a substitute.
 
 ## Context is stale or too broad
 
-Use one exact source, then narrow the read to a task, path, range, symbol, or
-specific search pattern. Cached navigation data can be stale. Re-read the
-exact file before a write and reduce the requested byte/match limits when the
-action returns a bounded-result warning.
+Narrow the read to one exact source and a path, range, symbol, or specific
+search pattern. Cached navigation data can be stale. Automatic discovery and
+freshness for every repository/worktree/branch change is not implemented;
+recheck current file and Git state before relying on it for a mutation.
 
 ## A write is refused
 
-Read the policy reason. Common causes are an unconfirmed consequential change,
-an unsafe path, a stale source head, an invalid patch match, or a scope outside
-the durable goal. Use `dryRun` for a write you do not yet understand. Do not
-bypass the policy by switching to an unscoped command.
+Read the policy reason. Common causes include a protected path, an unconfirmed
+consequential change, a stale source head, a patch that no longer matches, or
+a request outside the authorized goal. Use `dryRun` for an unfamiliar write.
+Do not bypass policy with a broader command.
 
 ## A validation result is missing
 
 Use the returned validation job ID or result reference with
-`runMastermindCommand` status. Request a bounded stdout/stderr page using the
-opaque cursor when more output exists. Do not submit a duplicate job merely
-because the original HTTP response was lost.
-
-## Native macOS is unhealthy
-
-From the repository root, run:
-
-```bash
-pnpm macos:status
-pnpm macos:doctor
-```
-
-The expected local ingress is `127.0.0.1:3154`. If the helper or portable host
-is unavailable, use the controlled lifecycle restart/upgrade command and then
-run status again. The native GUI is macOS-only; use the dashboard or CLI on
-other platforms.
+`runMastermindCommand` status. Request a bounded output page using the
+continuation cursor when more evidence exists. Do not submit a duplicate job
+only because the initial response was lost.

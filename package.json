@@ -1,9 +1,13 @@
 {
   "name": "mastermind",
-  "version": "2.0.0-beta",
+  "version": "2.0.0-beta.1",
+  "packageManager": "pnpm@10.33.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Mastermind Local: guarded local execution for ChatGPT-first repository workflows.",
+  "engines": {
+    "node": ">=20.20.2 <21"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"

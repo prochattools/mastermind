@@ -292,7 +292,7 @@ test('rejects an unresolved symlinked Workbench entrypoint', () => {
 
 test('rejects a permissive owner-local action credential source file', () => {
   const item = fixture()
-  fs.chmodSync(path.join(item.homeDir, '.config', 'workbench', 'runtime.env'), 0o644)
+  fs.chmodSync(path.join(item.homeDir, '.config', 'mastermind', 'runtime.env'), 0o644)
   assert.throws(() => configureCodex(item), /unavailable or invalid/)
   fs.rmSync(item.root, { recursive: true })
 })
@@ -407,7 +407,7 @@ test('brain profile status rejects widened command kinds in project config', () 
 
 test('brain profile configureCodex rolls back on failure when credential source is permissive', () => {
   const item = fixture()
-  fs.chmodSync(path.join(item.homeDir, '.config', 'workbench', 'runtime.env'), 0o644)
+  fs.chmodSync(path.join(item.homeDir, '.config', 'mastermind', 'runtime.env'), 0o644)
   assert.throws(() => configureCodex({ ...item, targetProjectRoot: undefined, profile: 'brain' }), /unavailable or invalid/)
   const credentialFile = path.join(item.homeDir, '.buildflow', 'codex-workbench-mcp.token')
   assert.equal(fs.existsSync(credentialFile), false, 'credential file must not be left behind after rollback')

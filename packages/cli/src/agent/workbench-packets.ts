@@ -54,6 +54,8 @@ export type WorkbenchGoalCommand = {
 
 export type WorkbenchGoalDispatch = {
   version: 1
+  /** Keep the durable run open after this task packet so the planner can dispatch later roadmap tasks. */
+  continueRoadmap?: boolean
   expectedOutcome: string
   scope: string[]
   knownFiles?: string[]
@@ -71,6 +73,12 @@ export type WorkbenchGoalDispatch = {
   commands?: WorkbenchGoalCommand[]
   readOnly?: boolean
   commit?: WorkbenchPacketCommitPolicy & { authorized?: boolean }
+  push?: {
+    enabled: true
+    authorized: true
+    remote: string
+    branch: string
+  }
   pushIntent?: 'not_requested' | 'explicitly_authorized'
 }
 

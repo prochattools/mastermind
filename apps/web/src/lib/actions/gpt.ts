@@ -1383,12 +1383,13 @@ export async function dispatchWorkbenchFileChange(body: Record<string, unknown>,
       documentationPath: body.documentationPath,
       maxIterations: body.maxIterations,
       autoCommit: body.autoCommit,
+      ...(Array.isArray(body.roadmapPhases) ? { roadmapPhases: body.roadmapPhases } : {}),
       ...(body.goalDispatch && typeof body.goalDispatch === 'object' ? { goalDispatch: body.goalDispatch } : {})
     }, userToken, transportOptions)
     const goalDispatchResult = result as { status?: string; terminalResult?: { status?: string; changedFiles?: string[]; commit?: { hash?: string } }; run?: { id?: string; sessionId?: string; activeTask?: { title?: string } } }
     const run = goalDispatchResult.run
     const dispatched = Boolean(body.goalDispatch)
-    const goalDispatchInput = body.goalDispatch as { commit?: { enabled?: boolean } } | undefined
+    const goalDispatchInput = body.goalDispatch as { commit?: { enabled?: boolean }; continueRoadmap?: boolean } | undefined
     return withActivity(result as Record<string, unknown>, makeActivity({
       operationId: 'applyWorkbenchFileChange',
       phase: goalDispatchResult.status === 'blocked' ? 'blocked' : goalDispatchResult.terminalResult?.status === 'completed' ? 'completed' : dispatched ? 'starting' : 'planning',
@@ -1398,14 +1399,20 @@ export async function dispatchWorkbenchFileChange(body: Record<string, unknown>,
         : dispatched
           ? goalDispatchResult.terminalResult?.status === 'completed'
             ? 'Mastermind completed the dispatched repository goal locally.'
-            : 'Mastermind accepted the complete goal and is executing it locally.'
+            : goalDispatchInput?.continueRoadmap === true
+              ? 'Mastermind dispatched one bounded packet for the active roadmap task.'
+              : 'Mastermind accepted the complete goal and is executing it locally.'
           : run?.id ? 'Mastermind prepared the requested run.' : 'Mastermind returned the existing active run.',
       sourceId: typeof body.sourceId === 'string' ? body.sourceId : undefined,
       changedPaths: goalDispatchResult.terminalResult?.changedFiles,
       riskLevel: goalDispatchInput?.commit?.enabled ? 'medium' : 'low',
       requiresConfirmation: false,
       verified: goalDispatchResult.status !== 'blocked',
-      nextStep: dispatched ? 'Wait for the durable Mastermind result; do not issue per-command Actions.' : run?.activeTask?.title ? `Continue the active task: ${run.activeTask.title}.` : 'Read the active run and continue the persisted goal.'
+      nextStep: dispatched
+        ? goalDispatchInput?.continueRoadmap === true
+          ? 'After this packet completes, plan and dispatch the next active roadmap task; continue until the persisted roadmap is terminal.'
+          : 'Wait for the durable Mastermind result; do not issue per-command Actions.'
+        : run?.activeTask?.title ? `Continue the active task: ${run.activeTask.title}.` : 'Read the active run and continue the persisted goal.'
     }))
   }
 
@@ -1448,6 +1455,27 @@ export async function dispatchWorkbenchFileChange(body: Record<string, unknown>,
       requiresConfirmation: false,
       verified: run?.status === 'completed',
       nextStep: 'The persisted Mastermind run is closed.'
+    }))
+  }
+
+  if (changeType === 'push_run') {
+    const result = await executeAction('/api/workbench-runs/push', {
+      sourceId: body.sourceId,
+      runId: body.runId
+    }, userToken, transportOptions) as { status?: string; verified?: boolean; push?: { status?: string; branch?: string; commitHash?: string; message?: string } }
+    const pushed = result.push?.status === 'pushed' || result.push?.status === 'already_current'
+    return withActivity(result as Record<string, unknown>, makeActivity({
+      operationId: 'applyWorkbenchFileChange',
+      phase: pushed ? 'completed' : 'blocked',
+      actionLabel: pushed ? 'Delivered validated roadmap' : 'Blocked roadmap delivery',
+      userMessage: pushed
+        ? `Mastermind delivered the validated roadmap to its explicitly authorized branch${result.push?.branch ? ` ${result.push.branch}` : ''}.`
+        : result.push?.message || 'Mastermind did not push because the completed run or authorized destination could not be verified.',
+      sourceId: typeof body.sourceId === 'string' ? body.sourceId : undefined,
+      riskLevel: 'medium',
+      requiresConfirmation: false,
+      verified: pushed && result.verified === true,
+      nextStep: pushed ? 'Review the delivered branch.' : 'Review the blocker; Mastermind made no unverified push.'
     }))
   }
 

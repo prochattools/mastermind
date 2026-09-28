@@ -14,7 +14,7 @@ const MIN_RENEW_INTERVAL_MS = 5_000
 function setRunActivePacket(runId: string, packetId?: string): void {
   const run = getAgentJob(runId)
   if (!run) return
-  updateAgentJob(runId, { activePacketId: packetId })
+  updateAgentJob(runId, { activePacketId: packetId, nextActions: run.nextActions })
 }
 
 function recordWorkbenchPacketResult(
@@ -50,21 +50,11 @@ function recordWorkbenchPacketResult(
 
   let run = getAgentJob(result.runId)
   if (!run) return result
-
-  // A goal-dispatch packet is the complete bounded goal, not merely one step
-  // of the default multi-phase roadmap. Close that run after its packet has
-  // been durably persisted so the coordinator cannot schedule another Action
-  // round for internal roadmap work.
   const isBoundedGoalDispatch = Boolean(packetRecord?.packet.goalDispatch)
-  if (result.status === 'completed' && isBoundedGoalDispatch && run.status === 'running') {
-    run = updateAgentJob(run.id, {
-      status: 'completed',
-      activeTaskId: undefined,
-      activePacketId: undefined,
-      summary: 'The dispatched Workbench goal completed locally with a durable terminal result.',
-      nextActions: ['Review the compact terminal result.']
-    })
-  }
+
+  // executeWorkbenchPacket has already advanced the persisted roadmap. A
+  // successful packet completes one task, not necessarily the whole run; only
+  // advanceWorkbenchRunAfterPacket may terminalize a run after all tasks finish.
 
   const failedPacketRecord = result.status === 'failed'
     ? getWorkbenchPacketRecord(result.packetId)
@@ -80,7 +70,8 @@ function recordWorkbenchPacketResult(
   const validationPassed = result.validation.every(item => item.status === 'completed')
   const blocked = run.status === 'blocked' || run.status === 'needs_confirmation' || run.requiresConfirmation
   const repairExhausted = repairState?.status === 'exhausted'
-  const outcome = blocked
+  const exhaustedWithoutForwardPath = repairExhausted && run.status === 'running'
+  const outcome = blocked || exhaustedWithoutForwardPath
     ? 'blocked'
     : result.status === 'failed'
       ? repairExhausted ? 'stop' : 'repair'
@@ -125,27 +116,36 @@ function recordWorkbenchPacketResult(
         `Manual resume: inspect the recorded validation errors, then reserve a new explicit-path packet for task ${failedPacketRecord.packet.taskId}; automatic retry is disabled.`
       ]
     : undefined
+  const exhaustedRecoveryAction = repairExhausted && failedPacketRecord
+    ? `Review failed packet ${result.packetId} and its validation errors, then reserve and explicitly schedule a new packet for task ${failedPacketRecord.packet.taskId} with exact paths; automatic repair is exhausted.`
+    : undefined
 
   const preserveHumanCompletionSummary = isBoundedGoalDispatch && result.status === 'completed' && run.status === 'completed'
-  if (!preserveHumanCompletionSummary) {
-    updateAgentJob(run.id, {
-      resumeState: {
-        ...run.resumeState,
-        nextTaskId: nextTaskId || run.resumeState.nextTaskId,
-        nextFiles: exhaustedInstructions && failedPacketRecord
-          ? failedPacketRecord.exactPaths
-          : run.resumeState.nextFiles,
-        instructions: exhaustedInstructions || [evidenceInstruction, ...run.resumeState.instructions].slice(0, 4)
-      },
-      metrics: repairState
-        ? {
-            ...run.metrics,
-            repairAttempts: Math.max(run.metrics.repairAttempts, repairState.attemptCount)
-          }
-        : run.metrics,
-      summary: reason
-    })
-  }
+  if (!preserveHumanCompletionSummary) updateAgentJob(run.id, {
+    ...(exhaustedWithoutForwardPath
+      ? {
+          status: 'blocked' as const,
+          blockedReason: exhaustedRecoveryAction,
+          blockedDisposition: 'resumable' as const,
+          nextActions: exhaustedRecoveryAction ? [exhaustedRecoveryAction] : []
+        }
+      : {}),
+    resumeState: {
+      ...run.resumeState,
+      nextTaskId: nextTaskId || run.resumeState.nextTaskId,
+      nextFiles: exhaustedInstructions && failedPacketRecord
+        ? failedPacketRecord.exactPaths
+        : run.resumeState.nextFiles,
+      instructions: exhaustedInstructions || [evidenceInstruction, ...run.resumeState.instructions].slice(0, 4)
+    },
+    metrics: repairState
+      ? {
+          ...run.metrics,
+          repairAttempts: Math.max(run.metrics.repairAttempts, repairState.attemptCount)
+        }
+      : run.metrics,
+    summary: reason
+  })
 
   recordWorkbenchContinuationDecision({
     runId: result.runId,
@@ -278,6 +278,7 @@ export async function runNextWorkbenchPacket(params: {
     }
   }, renewIntervalMs)
   renewal.unref?.()
+  let preserveActivePacketOnExit = false
 
   try {
     const execution = await executeWorkbenchPacket({
@@ -289,6 +290,28 @@ export async function runNextWorkbenchPacket(params: {
 
     if (execution.status === 'rejected') {
       releaseWorkbenchPacketLease({ packetId, leaseToken, requeue: true })
+      if (record.packet.goalDispatch) {
+        const currentRun = getAgentJob(runId)
+        if (currentRun) {
+          const reason = execution.errors.map(error => `${error.code}: ${error.message}`).join('; ')
+            || 'Goal Dispatch packet was rejected before mutation.'
+          updateAgentJob(runId, {
+            status: 'blocked',
+            blockedDisposition: 'resumable',
+            blockedReason: reason,
+            activeTaskId: record.packet.taskId,
+            activePacketId: packetId,
+            nextActions: [`Resolve the packet rejection, then resume the same Goal Mode run with queued packet ${packetId}.`],
+            resumeState: {
+              ...currentRun.resumeState,
+              nextTaskId: record.packet.taskId,
+              nextFiles: record.exactPaths,
+              instructions: [reason, ...currentRun.resumeState.instructions].slice(0, 4)
+            }
+          })
+          preserveActivePacketOnExit = true
+        }
+      }
       appendAgentEvent({
         jobId: runId,
         sourceId,
@@ -394,6 +417,6 @@ export async function runNextWorkbenchPacket(params: {
     }
   } finally {
     clearInterval(renewal)
-    setRunActivePacket(runId)
+    if (!preserveActivePacketOnExit) setRunActivePacket(runId)
   }
 }

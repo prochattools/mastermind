@@ -49,7 +49,7 @@ export function classifyNativeGoal(goal: string): NativeGoalIntent {
   if (/(?:do not|don't|dont|without|no)\s+(?:edit|change|write|commit|push)\b/.test(value) || /\b(?:inspect|review|read)\s+only\b/.test(value)) return 'read_only'
   const push = hasWord(value, ['push', 'publish', 'deploy', 'release'])
   const commit = hasWord(value, ['commit', 'commits'])
-  const write = hasWord(value, ['change', 'create', 'delete', 'edit', 'fix', 'implement', 'patch', 'refactor', 'remove', 'rename', 'replace', 'rewrite', 'write'])
+  const write = hasWord(value, ['build', 'change', 'create', 'delete', 'edit', 'fix', 'implement', 'patch', 'refactor', 'remove', 'rename', 'replace', 'rewrite', 'write'])
   const highImpact = hasWord(value, ['production', 'privileged', 'force', 'history', 'migration'])
   if (push) return 'push'
   if (highImpact) return 'high_impact'

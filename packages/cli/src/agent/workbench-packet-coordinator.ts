@@ -1,4 +1,6 @@
 import crypto from 'crypto'
+import { getAgentJob, updateAgentJob } from './agent-jobs'
+import { getWorkbenchContinuationDecision, recordWorkbenchContinuationDecision } from './workbench-continuation-decisions'
 import { getWorkbenchPacketRecord, listWorkbenchPacketRecords } from './workbench-packet-store'
 import { getWorkbenchRepairState } from './workbench-repair-state'
 import { runNextWorkbenchPacket } from './workbench-packet-worker'
@@ -16,7 +18,50 @@ export type WorkbenchPacketScheduleResult = {
 }
 
 const scheduledPacketIds = new Set<string>()
+const pendingReschedules = new Map<string, {
+  sourceId: string
+  sourceRootFor: (sourceId: string) => string | undefined
+  leaseMs?: number
+}>()
 let drainInProgress = false
+
+function blockRunWithoutForwardPath(params: {
+  runId: string
+  packetId: string
+  taskId: string
+  reason: string
+  recoveryAction: string
+  nextFiles?: string[]
+}): void {
+  const run = getAgentJob(params.runId)
+  if (!run || run.status !== 'running' || run.activePacketId) return
+
+  updateAgentJob(run.id, {
+    status: 'blocked',
+    blockedReason: params.reason,
+    blockedDisposition: 'resumable',
+    nextActions: [params.recoveryAction],
+    summary: params.reason,
+    resumeState: {
+      ...run.resumeState,
+      nextTaskId: params.taskId,
+      nextFiles: params.nextFiles || run.resumeState.nextFiles,
+      instructions: [params.recoveryAction, ...run.resumeState.instructions].slice(0, 4)
+    }
+  })
+
+  const decision = getWorkbenchContinuationDecision(params.packetId)
+  if (decision) {
+    recordWorkbenchContinuationDecision({
+      runId: decision.runId,
+      packetId: decision.packetId,
+      outcome: 'blocked',
+      nextTaskId: params.taskId,
+      evidence: decision.evidence,
+      reason: params.reason
+    })
+  }
+}
 
 export type WorkbenchPacketDrainResult = {
   coordinatorVersion: typeof WORKBENCH_PACKET_COORDINATOR_VERSION
@@ -58,6 +103,14 @@ export function scheduleWorkbenchPacket(params: {
     }
   }
   if (scheduledPacketIds.has(packetId)) {
+    // A packet may be explicitly resumed while its previous worker is still
+    // unwinding a pause/cancel signal. Remember the new drain request so the
+    // packet is picked up as soon as that worker releases its in-memory slot.
+    pendingReschedules.set(packetId, {
+      sourceId,
+      sourceRootFor: params.sourceRootFor,
+      leaseMs: params.leaseMs
+    })
     return {
       coordinatorVersion: WORKBENCH_PACKET_COORDINATOR_VERSION,
       status: 'already_scheduled',
@@ -103,7 +156,39 @@ export function scheduleWorkbenchPacket(params: {
         })
           .filter(candidate => candidate.status === 'queued' && candidate.packet.taskId === decision.nextTaskId)
           .sort((a, b) => a.reservedAt.localeCompare(b.reservedAt))[0]
-        if (!nextRecord) return
+        if (!nextRecord) {
+          const packet = getWorkbenchPacketRecord(result.packetId)?.packet
+          const remainingTask = run.roadmapPhases
+            .flatMap(phase => phase.tasks)
+            .find(task => task.id === decision.nextTaskId)
+          if (packet?.goalDispatch
+            && run.activeTaskId === decision.nextTaskId
+            && remainingTask
+            && remainingTask.status !== 'completed'
+            && remainingTask.status !== 'skipped') {
+            const nextAction = `Plan and dispatch the active roadmap task ${decision.nextTaskId} with explicit paths and validation.`
+            updateAgentJob(run.id, {
+              summary: `Task ${decision.nextTaskId} is active and ready for planning; no packet is queued yet.`,
+              nextActions: [nextAction],
+              resumeState: {
+                ...run.resumeState,
+                nextTaskId: decision.nextTaskId,
+                instructions: [nextAction, ...run.resumeState.instructions].slice(0, 4)
+              }
+            })
+            return
+          }
+
+          const reason = `Task ${decision.nextTaskId} is active, but no queued packet exists to continue the run.`
+          blockRunWithoutForwardPath({
+            runId: result.runId,
+            packetId: result.packetId,
+            taskId: decision.nextTaskId,
+            reason,
+            recoveryAction: `Prepare task ${decision.nextTaskId} from its persisted roadmap criteria, reserve a packet with explicit paths and validation, then explicitly schedule that packet to resume the run.`
+          })
+          return
+        }
 
         scheduleWorkbenchPacket({
           packetId: nextRecord.packet.packetId,
@@ -122,7 +207,18 @@ export function scheduleWorkbenchPacket(params: {
       const repairState = getWorkbenchRepairState(result.runId, taskId)
       if (!repairState
         || repairState.status !== 'eligible'
-        || repairState.failedPacketId !== result.packetId) return
+        || repairState.failedPacketId !== result.packetId) {
+        const reason = `Packet ${result.packetId} failed for task ${taskId}, but no eligible automatic repair state remains.`
+        blockRunWithoutForwardPath({
+          runId: result.runId,
+          packetId: result.packetId,
+          taskId,
+          reason,
+          recoveryAction: `Review failed packet ${result.packetId} and its validation errors, then reserve and explicitly schedule a new packet for task ${taskId} with exact paths; automatic repair is unavailable.`,
+          nextFiles: failedRecord.exactPaths
+        })
+        return
+      }
 
       const repairRecord = listWorkbenchPacketRecords({
         sourceId,
@@ -133,7 +229,19 @@ export function scheduleWorkbenchPacket(params: {
           && candidate.packet.taskId === taskId
           && candidate.packet.packetId !== result.packetId)
         .sort((a, b) => a.reservedAt.localeCompare(b.reservedAt))[0]
-      if (!repairRecord || scheduledPacketIds.has(repairRecord.packet.packetId)) return
+      if (!repairRecord) {
+        const reason = `Packet ${result.packetId} failed for task ${taskId}, and no eligible queued repair packet exists.`
+        blockRunWithoutForwardPath({
+          runId: result.runId,
+          packetId: result.packetId,
+          taskId,
+          reason,
+          recoveryAction: `Review failed packet ${result.packetId} and its validation errors, then reserve and explicitly schedule a repair packet for task ${taskId} with exact paths; no queued repair packet is available.`,
+          nextFiles: failedRecord.exactPaths
+        })
+        return
+      }
+      if (scheduledPacketIds.has(repairRecord.packet.packetId)) return
 
       const budgetDecision = evaluateWorkbenchRunBudget({
         runId: result.runId,
@@ -157,6 +265,12 @@ export function scheduleWorkbenchPacket(params: {
       })
     }).finally(() => {
       scheduledPacketIds.delete(packetId)
+      const pending = pendingReschedules.get(packetId)
+      pendingReschedules.delete(packetId)
+      if (!pending) return
+      const current = getWorkbenchPacketRecord(packetId)
+      if (!current || current.status !== 'queued' || current.packet.sourceId !== pending.sourceId) return
+      scheduleWorkbenchPacket({ packetId, ...pending })
     })
   })
 

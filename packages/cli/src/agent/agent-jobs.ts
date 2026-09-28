@@ -28,7 +28,10 @@ import { normalizeCompiledRunPlan, type CompiledRunPlan } from './roadmap-to-run
 import { buildResumeProjection, isResumeProjectionFresh, type ResumeProjection } from './resume-projection'
 import { buildHandoffProjection, classifyHandoffTransition, type HandoffProjection } from './handoff-projection'
 import { normalizeFollowUpContext, type WorkbenchContinuationContext } from './workbench-follow-up-context'
-import { getWorkbenchPacketRecord } from './workbench-packet-store'
+import { getWorkbenchPacketRecord, listWorkbenchPacketRecords } from './workbench-packet-store'
+import { getWorkbenchPacketResult } from './workbench-packet-results'
+import { exhaustWorkbenchRepairState, getWorkbenchRepairState } from './workbench-repair-state'
+import { getSourcesSafe, isSourcePathAvailable } from './config'
 
 export const WORKBENCH_RUN_SCHEMA_VERSION = 1 as const
 const COMPLETED_RUN_PROJECTION_RETENTION_MS = 10 * 60 * 1000
@@ -110,6 +113,61 @@ export type AgentJobPhase = {
   tasks: AgentJobTask[]
 }
 
+export type WorkbenchRunPushAuthority = {
+  remote: string
+  branch: string
+  localBranch: string
+  remoteUrlSha256: string
+}
+
+export type WorkbenchRunPushDelivery = {
+  status: 'pushed' | 'already_current' | 'failed'
+  remote: string
+  branch: string
+  commitHash: string
+  completedAt: string
+  message?: string
+}
+
+const MAX_ROADMAP_PHASES = 20
+const MAX_ROADMAP_TASKS = 100
+
+function validateRoadmapInput(value: unknown): asserts value is AgentJobPhase[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_ROADMAP_PHASES) {
+    throw new Error(`roadmapPhases must contain 1-${MAX_ROADMAP_PHASES} phases.`)
+  }
+  const phases = value as unknown[]
+  if (phases.some(phase => !phase || typeof phase !== 'object' || Array.isArray(phase))) {
+    throw new Error('each roadmap phase must be an object.')
+  }
+  const typedPhases = phases as Array<Record<string, unknown>>
+  if (typedPhases.some(phase => typeof phase.id !== 'string' || !phase.id.trim() || typeof phase.title !== 'string' || !phase.title.trim() || !Array.isArray(phase.tasks) || phase.tasks.length < 1 || phase.tasks.length > 20)) {
+    throw new Error('each roadmap phase must have an id, title, and 1-20 tasks.')
+  }
+  const tasks = typedPhases.flatMap(phase => phase.tasks as unknown[])
+  if (tasks.length < 1 || tasks.length > MAX_ROADMAP_TASKS) {
+    throw new Error(`roadmapPhases must contain 1-${MAX_ROADMAP_TASKS} tasks.`)
+  }
+  if (new Set(typedPhases.map(phase => phase.id)).size !== typedPhases.length) {
+    throw new Error('roadmap phase ids must be unique.')
+  }
+  if (tasks.some(task => !task || typeof task !== 'object' || Array.isArray(task))) {
+    throw new Error('each roadmap task must be an object.')
+  }
+  const typedTasks = tasks as Array<Record<string, unknown>>
+  if (typedTasks.some(task => typeof task.id !== 'string' || !task.id.trim() || typeof task.title !== 'string' || !task.title.trim() || !['pending', 'running'].includes(String(task.status)))) {
+    throw new Error('new roadmap tasks must have ids and titles and start pending or running.')
+  }
+  if (new Set(typedTasks.map(task => task.id)).size !== typedTasks.length) throw new Error('roadmap task ids must be unique.')
+  const runningTaskIndex = typedTasks.findIndex(task => task.status === 'running')
+  if (runningTaskIndex === -1 || typedTasks.filter(task => task.status === 'running').length !== 1) {
+    throw new Error('a new roadmap must contain exactly one running task; all later tasks must be pending.')
+  }
+  if (runningTaskIndex !== 0) {
+    throw new Error('the first task in a new roadmap must be the running task; later tasks must be pending.')
+  }
+}
+
 export type AgentJob = {
   runVersion: typeof WORKBENCH_RUN_SCHEMA_VERSION
   id: string
@@ -121,6 +179,8 @@ export type AgentJob = {
   planVersion: number
   startingCommit?: string
   currentCommit?: string
+  pushAuthority?: WorkbenchRunPushAuthority
+  pushDelivery?: WorkbenchRunPushDelivery
   activePacketId?: string
   completedPacketIds: string[]
   resumeState: WorkbenchRunResumeState
@@ -134,6 +194,8 @@ export type AgentJob = {
   autonomyLevel: AgentAutonomyLevel
   documentationPath: string
   reviewEveryStep: boolean
+  /** True when commit/push flags were recorded under the explicit-authority policy. */
+  gitAuthorityExplicit: boolean
   autoCommit: boolean
   autoPush: boolean
   requiresConfirmation: boolean
@@ -418,7 +480,7 @@ function findActiveTaskId(phases: AgentJobPhase[], requested?: string): string |
 }
 
 function countCompletedTasks(phases: AgentJobPhase[]): number {
-  return phases.flatMap(phase => phase.tasks).filter(task => task.status === 'completed' || task.status === 'skipped').length
+  return phases.flatMap(phase => phase.tasks).filter(task => task.status === 'completed').length
 }
 
 function describeActiveTask(phases: AgentJobPhase[], activeTaskId?: string): string | undefined {
@@ -482,6 +544,33 @@ function coerceJob(raw: unknown): AgentJob | null {
     planVersion: Math.max(1, Number(item.planVersion || 1)),
     startingCommit: typeof item.startingCommit === 'string' ? item.startingCommit : undefined,
     currentCommit: typeof item.currentCommit === 'string' ? item.currentCommit : undefined,
+    pushAuthority: item.pushAuthority && typeof item.pushAuthority === 'object'
+      && typeof item.pushAuthority.remote === 'string'
+      && typeof item.pushAuthority.branch === 'string'
+      && typeof item.pushAuthority.localBranch === 'string'
+      && /^[0-9a-f]{64}$/i.test(String(item.pushAuthority.remoteUrlSha256 || ''))
+      ? {
+          remote: item.pushAuthority.remote,
+          branch: item.pushAuthority.branch,
+          localBranch: item.pushAuthority.localBranch,
+          remoteUrlSha256: item.pushAuthority.remoteUrlSha256
+        }
+      : undefined,
+    pushDelivery: item.pushDelivery && typeof item.pushDelivery === 'object'
+      && ['pushed', 'already_current', 'failed'].includes(String(item.pushDelivery.status))
+      && typeof item.pushDelivery.remote === 'string'
+      && typeof item.pushDelivery.branch === 'string'
+      && typeof item.pushDelivery.commitHash === 'string'
+      && typeof item.pushDelivery.completedAt === 'string'
+      ? {
+          status: item.pushDelivery.status,
+          remote: item.pushDelivery.remote,
+          branch: item.pushDelivery.branch,
+          commitHash: item.pushDelivery.commitHash,
+          completedAt: item.pushDelivery.completedAt,
+          message: typeof item.pushDelivery.message === 'string' ? item.pushDelivery.message : undefined
+        }
+      : undefined,
     completedPacketIds: Array.isArray(item.completedPacketIds) ? item.completedPacketIds.filter(value => typeof value === 'string') : [],
     resumeState: {
       nextTaskId: continuationCleared ? undefined : typeof item.resumeState?.nextTaskId === 'string' ? item.resumeState.nextTaskId : activeTaskId,
@@ -504,8 +593,12 @@ function coerceJob(raw: unknown): AgentJob | null {
     autonomyLevel: item.autonomyLevel === 'supervised' ? 'supervised' : 'hands_off_safe',
     documentationPath,
     reviewEveryStep: item.reviewEveryStep !== false,
-    autoCommit: item.autoCommit !== false,
-    autoPush: item.autoPush === true,
+    // Older records defaulted autoCommit to true, so their boolean alone is
+    // not proof that the goal explicitly authorized Git delivery. Downgrade
+    // those records once, then persist the normalized false authority.
+    gitAuthorityExplicit: true,
+    autoCommit: item.gitAuthorityExplicit === true && item.autoCommit === true,
+    autoPush: item.gitAuthorityExplicit === true && item.autoPush === true,
     requiresConfirmation: item.status === 'needs_confirmation' || item.requiresConfirmation === true,
     confirmationReason: item.status === 'needs_confirmation' || item.requiresConfirmation === true ? item.confirmationReason : undefined,
     blockedReason: typeof item.blockedReason === 'string' ? item.blockedReason : undefined,
@@ -564,15 +657,25 @@ function loadJobsFromDisk(): void {
   jobs.clear()
   const mainJobs = readPersistedJobs(JOB_STORE_PATH)
   const boundedJobs = readPersistedJobs(BOUNDED_JOB_STORE_PATH)
+  const persistedJobs = [...mainJobs, ...boundedJobs]
+  const requiresGitAuthorityMigration = persistedJobs.some(raw => {
+    if (!raw || typeof raw !== 'object') return false
+    const item = raw as Record<string, unknown>
+    return item.gitAuthorityExplicit !== true
+  })
   legacyBoundedJobsInMainStore = mainJobs.some(raw => {
     const job = coerceJob(raw)
     return job ? isBoundedWorkbenchActionRun(job) : false
   })
-  for (const raw of [...mainJobs, ...boundedJobs]) {
+  for (const raw of persistedJobs) {
     const job = coerceJob(raw)
     if (job) jobs.set(job.id, job)
   }
   loadedJobsFileSignature = signature
+  // Old records may contain autoCommit=true from the former permissive
+  // default. Persist their fail-closed normalized form immediately so a
+  // later process running older code cannot revive that implicit authority.
+  if (requiresGitAuthorityMigration) persistJobs()
 }
 
 function writePersistedJobs(filePath: string, records: AgentJob[]): void {
@@ -668,7 +771,7 @@ function buildResumeInstructions(documentationPath: string): string[] {
 
 function buildFallbackPrompt(job: Pick<AgentJob, 'sourceId' | 'goal' | 'goalContext' | 'documentationPath' | 'handoffPath' | 'summary' | 'blockedReason' | 'confirmationReason' | 'lastKnownGitStatus' | 'roadmapPhases' | 'activeTaskId' | 'completedTaskCount'>): string {
   const activeTask = describeActiveTask(job.roadmapPhases, job.activeTaskId) || 'none'
-  const totalTasks = job.roadmapPhases.flatMap(phase => phase.tasks).length
+  const totalTasks = job.roadmapPhases.flatMap(phase => phase.tasks).filter(task => task.status !== 'skipped').length
   return [
     'You are continuing a BuildFlow sequential job directly inside the local repo.',
     '',
@@ -704,7 +807,7 @@ function buildFallbackPrompt(job: Pick<AgentJob, 'sourceId' | 'goal' | 'goalCont
 
 loadJobsFromDisk()
 
-export function startAgentJob(params: { sourceId: string; goal: string; goalContext?: WorkbenchGoalContext; requestId?: string; maxIterations?: number; autonomyLevel?: AgentAutonomyLevel; documentationPath?: string; reviewEveryStep?: boolean; autoCommit?: boolean; autoPush?: boolean; executionBudget?: RunExecutionBudgetLimits; session?: WorkbenchSessionStoreOptions }): AgentJob {
+export function startAgentJob(params: { sourceId: string; goal: string; goalContext?: WorkbenchGoalContext; requestId?: string; maxIterations?: number; autonomyLevel?: AgentAutonomyLevel; documentationPath?: string; reviewEveryStep?: boolean; autoCommit?: boolean; autoPush?: boolean; startingCommit?: string; pushAuthority?: WorkbenchRunPushAuthority; executionBudget?: RunExecutionBudgetLimits; roadmapPhases?: AgentJobPhase[]; session?: WorkbenchSessionStoreOptions }): AgentJob {
   const sourceId = String(params.sourceId || '').trim()
   if (!sourceId) throw new Error('sourceId is required')
   const goal = sanitizeGoal(params.goal)
@@ -712,7 +815,10 @@ export function startAgentJob(params: { sourceId: string; goal: string; goalCont
   const documentationPath = normalizeDocumentationPath(params.documentationPath)
   const now = new Date().toISOString()
   const resumeInstructions = buildResumeInstructions(documentationPath)
-  const roadmapPhases = buildDefaultRoadmap(goal)
+  if (params.roadmapPhases) validateRoadmapInput(params.roadmapPhases)
+  const roadmapPhases = params.roadmapPhases
+    ? normalizeRoadmapPhases(params.roadmapPhases, goal)
+    : buildDefaultRoadmap(goal)
   const activeTaskId = findActiveTaskId(roadmapPhases)
   const completedTaskCount = countCompletedTasks(roadmapPhases)
   const job: AgentJob = {
@@ -724,8 +830,10 @@ export function startAgentJob(params: { sourceId: string; goal: string; goalCont
     goalContext: params.goalContext,
     mode: 'repo_agent',
     planVersion: 1,
-    startingCommit: undefined,
+    startingCommit: params.startingCommit,
     currentCommit: undefined,
+    pushAuthority: params.pushAuthority,
+    pushDelivery: undefined,
     completedPacketIds: [],
     resumeState: {
       nextTaskId: activeTaskId,
@@ -748,8 +856,9 @@ export function startAgentJob(params: { sourceId: string; goal: string; goalCont
     autonomyLevel,
     documentationPath,
     reviewEveryStep: params.reviewEveryStep !== false,
-    autoCommit: params.autoCommit !== false,
-    autoPush: params.autoPush === true,
+    gitAuthorityExplicit: true,
+    autoCommit: params.autoCommit === true,
+    autoPush: params.autoPush === true && Boolean(params.pushAuthority),
     requiresConfirmation: false,
     confirmationReason: undefined,
     steps: buildSteps(),
@@ -790,6 +899,8 @@ export type AgentJobUpdate = Partial<Pick<AgentJob,
   | 'planVersion'
   | 'startingCommit'
   | 'currentCommit'
+  | 'pushAuthority'
+  | 'pushDelivery'
   | 'activePacketId'
   | 'completedPacketIds'
   | 'resumeState'
@@ -1072,8 +1183,9 @@ export function advanceWorkbenchRunAfterPacket(params: {
   const persisted = getAgentJob(params.runId)
   if (!persisted) throw new Error(`Agent job not found after roadmap advancement: ${params.runId}`)
   const persistedTasks = persisted.roadmapPhases.flatMap(phase => phase.tasks)
-  const completedTasks = persistedTasks.filter(task => task.status === 'completed' || task.status === 'skipped').length
-  const totalTasks = persistedTasks.length
+  const activeTasks = persistedTasks.filter(task => task.status !== 'skipped')
+  const completedTasks = activeTasks.filter(task => task.status === 'completed').length
+  const totalTasks = activeTasks.length
   const percent = boundedPercent(completedTasks, totalTasks)
 
   if (newlyAcceptedTaskCount > 0) {
@@ -1271,46 +1383,64 @@ function taskProgress(status: AgentTaskStatus | undefined): CompactProgress {
 
 export function buildCompactStatusProjection(job: AgentJob): CompactStatusProjection {
   const allTasks = job.roadmapPhases.flatMap(phase => phase.tasks)
-  const activePhase = job.roadmapPhases.find(phase => phase.tasks.some(task => task.id === job.activeTaskId))
-    || job.roadmapPhases.find(phase => phase.tasks.some(task => task.status === 'running' || task.status === 'pending'))
+  const activeTasks = allTasks.filter(task => task.status !== 'skipped')
+  const isOpenStatus = (status: AgentTaskStatus) => status === 'running' || status === 'pending' || status === 'blocked' || status === 'failed'
+  const activePhase = job.roadmapPhases.find(phase => phase.tasks.some(task => task.id === job.activeTaskId && isOpenStatus(task.status)))
+    || job.roadmapPhases.find(phase => phase.tasks.some(task => isOpenStatus(task.status)))
     || job.roadmapPhases[job.roadmapPhases.length - 1]
-  const activeTask = activePhase?.tasks.find(task => task.id === job.activeTaskId)
-    || activePhase?.tasks.find(task => task.status === 'running' || task.status === 'pending')
-    || activePhase?.tasks[activePhase.tasks.length - 1]
-  const completedOverall = allTasks.filter(task => task.status === 'completed' || task.status === 'skipped').length
-  const completedPhase = activePhase?.tasks.filter(task => task.status === 'completed' || task.status === 'skipped').length || 0
-  const overall = progressValue('Run overall', completedOverall, allTasks.length)
-  const phase = progressValue('Run phase', completedPhase, activePhase?.tasks.length || 0)
+  const activeTask = activePhase?.tasks.find(task => task.id === job.activeTaskId && isOpenStatus(task.status))
+    || activePhase?.tasks.find(task => isOpenStatus(task.status))
+  const activePhaseTasks = activePhase?.tasks.filter(task => task.status !== 'skipped') || []
+  const completedOverall = activeTasks.filter(task => task.status === 'completed').length
+  const completedPhase = activePhaseTasks.filter(task => task.status === 'completed').length
+  const overall = progressValue('Run overall', completedOverall, activeTasks.length)
+  const phase = progressValue('Run phase', completedPhase, activePhaseTasks.length)
   const task = taskProgress(activeTask?.status)
   const deltaCount = Math.max(0, Math.floor(job.lastAcceptedTaskDelta || 0))
-  const deltaPercent = boundedPercent(deltaCount, allTasks.length)
-  const blocker = compactText(job.blockedReason || job.confirmationReason, 240)
-  const nextAction = compactText(job.nextActions[0], 180)
+  const deltaPercent = boundedPercent(deltaCount, activeTasks.length)
+  const humanize = (value: unknown, limit: number) => typeof value === 'string'
+    ? compactText(value.replace(/\b(?:packet|run|session|source|request|task|phase)[-_][a-z0-9][a-z0-9-]{5,}\b/gi, 'the current work'), limit)
+    : undefined
+  const blocker = humanize(job.blockedReason || job.confirmationReason, 180)
+  const nextAction = humanize(job.nextActions[0], 140)
   const phaseTitle = compactText(activePhase?.title, 120)
   const taskTitle = compactText(activeTask?.title, 140)
   const currentPosition = compactText(
     phaseTitle && taskTitle ? `${phaseTitle} → ${taskTitle}` : taskTitle || phaseTitle || 'No active task',
     240
   ) || 'No active task'
-  const narrowPosition = compactText(currentPosition, 215) || 'No active task'
-  const header = `${job.sourceId} · ${job.id} · ${job.status}`
+  const humanStatus = job.status === 'completed'
+    ? 'done'
+    : ['blocked', 'failed', 'needs_confirmation', 'cancelled'].includes(job.status)
+      ? 'blocked'
+      : 'in progress'
   const progressLabel = (progress: CompactProgress) => progress.percent === undefined ? '—' : `${progress.percent}%`
-  const deltaLabel = deltaCount > 0 ? ` (+${deltaCount} task${deltaCount === 1 ? '' : 's'})` : ''
+  const completedTitles = activeTasks.filter(item => item.status === 'completed').map(item => compactText(item.title, 75) || 'Untitled task')
+  const remainingTitles = activeTasks.filter(item => item.status !== 'completed').map(item => compactText(item.title, 75) || 'Untitled task')
+  const listSummary = (items: string[]) => items.length === 0 ? 'None' : `${items.slice(0, 3).join('; ')}${items.length > 3 ? `; and ${items.length - 3} more` : ''}`
+  const goal = compactText(job.goal, 180) || 'Current project goal'
+  const completed = listSummary(completedTitles)
+  const remaining = listSummary(remainingTitles)
+  const progress = `${overall.bar} ${progressLabel(overall)} (${overall.numerator || 0}/${overall.denominator || 0} active roadmap tasks)`
   const text = [
-    header,
-    `Run overall  ${overall.bar} ${progressLabel(overall)}${deltaLabel}`,
-    `Run phase    ${phase.bar} ${progressLabel(phase)}`,
-    `Task     ${task.bar} ${progressLabel(task)}`,
-    `Current position: ${currentPosition}`,
-    blocker ? `Blocker: ${blocker}` : undefined,
-    nextAction ? `Next action: ${nextAction}` : undefined,
-    `Execution: direct/${job.autonomyLevel}`
+    humanStatus,
+    `Goal: ${goal}`,
+    `Progress: ${progress}`,
+    `Current: ${currentPosition}`,
+    `Completed: ${completed}`,
+    `Remaining: ${remaining}`,
+    `Blocker: ${blocker || 'None'}`,
+    `Next: ${nextAction || (job.status === 'completed' ? 'Review the finished work.' : 'Continue the current project task.')}`
   ].filter(Boolean).join('\n')
   const narrowText = [
-    header,
-    `O ${progressLabel(overall)} · P ${progressLabel(phase)} · T ${progressLabel(task)}${deltaCount > 0 ? ` · Δ+${deltaCount} task${deltaCount === 1 ? '' : 's'}` : ''}`,
-    narrowPosition,
-    blocker ? `Blocked: ${blocker}` : nextAction ? `Next: ${nextAction}` : undefined
+    humanStatus,
+    `Goal: ${compactText(goal, 70)}`,
+    `Progress: ${progressLabel(overall)} (${overall.numerator || 0}/${overall.denominator || 0})`,
+    `Current: ${compactText(currentPosition, 70)}`,
+    `Completed: ${compactText(completed, 70)}`,
+    `Remaining: ${compactText(remaining, 70)}`,
+    `Blocker: ${compactText(blocker || 'None', 65)}`,
+    `Next: ${compactText(nextAction || (job.status === 'completed' ? 'Review finished work.' : 'Continue current task.'), 65)}`
   ].filter(Boolean).join('\n')
 
   return {
@@ -1349,7 +1479,7 @@ export function compactAgentJob(job: AgentJob): CompactAgentJob {
     activePacketId: job.activePacketId,
     completedTaskCount: job.completedTaskCount,
     lastAcceptedTaskDelta: job.lastAcceptedTaskDelta,
-    totalTaskCount: tasks.length,
+    totalTaskCount: tasks.filter(item => item.task.status !== 'skipped').length,
     nextActions: compactList(job.nextActions, 3),
     summary: compactText(job.summary) || '',
     handoffPath: job.handoffPath,
@@ -1371,8 +1501,8 @@ export function compactAgentJob(job: AgentJob): CompactAgentJob {
       id: phase.id,
       title: phase.title,
       status: phase.status,
-      completedTasks: phase.tasks.filter(task => task.status === 'completed' || task.status === 'skipped').length,
-      totalTasks: phase.tasks.length
+      completedTasks: phase.tasks.filter(task => task.status === 'completed').length,
+      totalTasks: phase.tasks.filter(task => task.status !== 'skipped').length
     })),
     compiledPlan: job.compiledPlan ? {
       planId: job.compiledPlan.planId,
@@ -1768,9 +1898,10 @@ export function resumeWorkbenchRun(params: { sourceId: string; runId?: string })
       .filter(job => job.sourceId === sourceId && !['completed', 'failed', 'cancelled'].includes(job.status))
       .map(job => reconcileHistoricalPausedWorkbenchRun(reconcileHistoricalBlockedWorkbenchRun(job)))
       .find(job => ['queued', 'running', 'paused', 'needs_confirmation'].includes(job.status) || (job.status === 'blocked' && isBlockedWorkbenchRunResumable(job)))
+  const recoverableGoalFailure = run ? findRecoverableGoalPacketFailure(run, sourceId) : undefined
   const now = new Date().toISOString()
-  const resumeCandidate = run?.status === 'blocked' && isBlockedWorkbenchRunResumable(run)
-    ? { ...run, blockedDisposition: 'resumable' as const }
+  const resumeCandidate = (run?.status === 'blocked' && isBlockedWorkbenchRunResumable(run)) || (run?.status === 'failed' && recoverableGoalFailure)
+    ? { ...run, status: 'blocked' as const, blockedDisposition: 'resumable' as const }
     : run?.status === 'paused'
     ? { ...run, executionBudget: resumeRunExecutionBudget(run.executionBudget, now) }
     : run
@@ -1788,18 +1919,119 @@ export function resumeWorkbenchRun(params: { sourceId: string; runId?: string })
       ? run
       : persistResumeProjectionRepair(run, decision.projection || buildResumeProjection({ run }))
   }
+
+  const resumableBlocked = (run.status === 'blocked' && isBlockedWorkbenchRunResumable(run))
+    || (run.status === 'failed' && Boolean(recoverableGoalFailure))
+  let resumePacket: ReturnType<typeof listWorkbenchPacketRecords>[number] | undefined
+  let resumeSourceRoot: string | undefined
+  let resumeTaskId: string | undefined
+  if (resumableBlocked) {
+    resumeTaskId = recoverableGoalFailure?.record.packet.taskId || run.resumeState.nextTaskId || run.activeTaskId
+    const taskIds = new Set([resumeTaskId, run.resumeState.nextTaskId, run.activeTaskId].filter((value): value is string => Boolean(value)))
+    const queuedPackets = listWorkbenchPacketRecords({ runId: run.id, sourceId, limit: 20 })
+      .filter(record => record.status === 'queued')
+    resumePacket = run.activePacketId
+      ? queuedPackets.find(record => record.packet.packetId === run.activePacketId)
+      : queuedPackets.find(record => taskIds.has(record.packet.taskId))
+    if (!resumePacket && !recoverableGoalFailure) {
+      throw new Error(`Workbench run remains blocked: ${run.blockedReason || 'no forward packet is available.'} Resume requires a newly reserved, exact-path packet for task ${run.resumeState.nextTaskId || run.activeTaskId || 'the current roadmap task'}. No run state was changed.`)
+    }
+    const source = getSourcesSafe().find(item => item.id === sourceId && item.enabled && isSourcePathAvailable(item.path))
+    if (!source) throw new Error(`Workbench run remains blocked: configured repository source ${sourceId} is unavailable. No run state was changed.`)
+    resumeSourceRoot = source.path
+    if (recoverableGoalFailure && !resumePacket) {
+      // The failed packet has no useful work to retry. Consume the one automatic
+      // repair allowance, then reopen this same roadmap task for explicit
+      // Goal Mode re-planning; a later failure remains blocked rather than looping.
+      exhaustWorkbenchRepairState({
+        runId: run.id,
+        taskId: recoverableGoalFailure.record.packet.taskId,
+        failedPacketId: recoverableGoalFailure.record.packet.packetId
+      })
+    }
+  }
+
   if (resumeCandidate?.executionBudget) persistRunBudgetState(run, resumeCandidate.executionBudget)
-  return updateAgentJob(run.id, {
+  const resumed = updateAgentJob(run.id, {
     status: 'running',
+    ...(resumePacket
+      ? { activePacketId: resumePacket.packet.packetId, activeTaskId: resumePacket.packet.taskId }
+      : recoverableGoalFailure
+        ? { activePacketId: undefined, activeTaskId: resumeTaskId }
+        : {}),
     metrics: {
       ...run.metrics,
       userSupervisionEvents: run.metrics.userSupervisionEvents + 1
     },
-    summary: `Workbench run resumed from projection ${decision.projection?.contentHash || 'rebuilt'}. ${decision.nextAction}`,
+    summary: recoverableGoalFailure
+      ? `Workbench Goal Mode resumed at task ${resumeTaskId} after packet ${recoverableGoalFailure.record.packet.packetId} failed before useful work; rollback was verified. Re-plan a corrected exact-path packet and validate it.`
+      : `Workbench run resumed from projection ${decision.projection?.contentHash || 'rebuilt'}. ${decision.nextAction}`,
+    ...(recoverableGoalFailure
+      ? {
+          nextActions: [`Re-plan task ${resumeTaskId} using the persisted failure evidence and exact paths, then dispatch one corrected packet with validation.`],
+          resumeState: {
+            ...run.resumeState,
+            nextTaskId: resumeTaskId,
+            nextFiles: recoverableGoalFailure.record.exactPaths,
+            instructions: [
+              `Previous packet ${recoverableGoalFailure.record.packet.packetId} failed before any useful step; its changes were rolled back.`,
+              ...recoverableGoalFailure.result.errors.map(error => `${error.code}: ${error.message}`),
+              `Re-plan task ${resumeTaskId} with exact paths ${recoverableGoalFailure.record.exactPaths.join(', ')} and explicit validation.`
+            ].slice(0, 4)
+          }
+        }
+      : {}),
     blockedReason: undefined,
     blockedDisposition: undefined,
     pausedDisposition: undefined
   })
+  if (resumePacket && resumeSourceRoot) {
+    const { scheduleWorkbenchPacket } = require('./workbench-packet-coordinator') as typeof import('./workbench-packet-coordinator')
+    const scheduled = scheduleWorkbenchPacket({
+      packetId: resumePacket.packet.packetId,
+      sourceId,
+      sourceRootFor: requestedSourceId => requestedSourceId === sourceId ? resumeSourceRoot : undefined
+    })
+    if (scheduled.status === 'rejected') {
+      const reason = `Queued recovery packet ${resumePacket.packet.packetId} could not be scheduled: ${scheduled.reason || 'scheduler rejected it.'}`
+      updateAgentJob(run.id, {
+        status: 'blocked',
+        activePacketId: undefined,
+        blockedDisposition: 'resumable',
+        blockedReason: reason,
+        summary: reason,
+        nextActions: [`Resolve the packet scheduler blocker, then resume packet ${resumePacket.packet.packetId}.`]
+      })
+      throw new Error(reason)
+    }
+  }
+  return resumed
+}
+
+function findRecoverableGoalPacketFailure(run: AgentJob, sourceId: string): {
+  record: NonNullable<ReturnType<typeof getWorkbenchPacketRecord>>
+  result: NonNullable<ReturnType<typeof getWorkbenchPacketResult>>
+} | undefined {
+  if (run.sourceId !== sourceId || !['failed', 'blocked'].includes(run.status)) return undefined
+  if (run.status === 'blocked' && run.blockedDisposition !== 'resumable') return undefined
+  const taskId = run.resumeState.nextTaskId || run.activeTaskId
+  const candidates = listWorkbenchPacketRecords({ runId: run.id, sourceId, limit: 100 })
+    .filter(record => record.status === 'failed'
+      && record.packet.runId === run.id
+      && record.packet.sourceId === sourceId
+      && record.packet.goalDispatch?.continueRoadmap === true
+      && (!taskId || record.packet.taskId === taskId))
+    .sort((left, right) => (right.failedAt || right.updatedAt).localeCompare(left.failedAt || left.updatedAt))
+  for (const record of candidates) {
+    const result = getWorkbenchPacketResult(record.packet.packetId)
+    const repair = getWorkbenchRepairState(run.id, record.packet.taskId)
+    if (!result || result.status !== 'failed' || result.runId !== run.id || result.sourceId !== sourceId) continue
+    if (!repair || repair.status !== 'eligible' || repair.attemptCount !== 0 || repair.failedPacketId !== record.packet.packetId) continue
+    if (result.completedSteps !== 0 || result.writesPerformed || !result.rolledBack || result.changedPaths.length > 0) continue
+    if (record.exactPaths.length === 0 || result.errors.length === 0) continue
+    return { record, result }
+  }
+  return undefined
 }
 
 export function closeWorkbenchRun(params: { sourceId: string; runId: string; summary: string }): AgentJob {

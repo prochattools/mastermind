@@ -149,6 +149,7 @@ function canonicalize(value: unknown): unknown {
 
 export function buildNativeRequestFingerprint(params: {
   operationId: WorkbenchOperationId
+  callerOrigin: 'action' | 'mcp'
   sourceId?: string
   sessionId?: string
   payload: unknown
@@ -156,6 +157,7 @@ export function buildNativeRequestFingerprint(params: {
   return crypto.createHash('sha256')
     .update(JSON.stringify(canonicalize({
       operationId: params.operationId,
+      callerOrigin: params.callerOrigin,
       sourceId: params.sourceId,
       sessionId: params.sessionId,
       payload: params.payload

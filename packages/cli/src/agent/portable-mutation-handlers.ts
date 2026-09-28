@@ -25,7 +25,7 @@ import { projectCodexProviderStatus } from './codex-provider-status'
 import { preflightWorkbenchPacket, type WorkbenchPacket } from './workbench-packets'
 import { reserveWorkbenchPacket, claimNextWorkbenchPacket, compactWorkbenchPacketLeaseRecord } from './workbench-packet-store'
 import { planWorkbenchPacketExecution } from './workbench-packet-plan'
-import { compactWorkbenchPacketExecutionResult, executeWorkbenchPacket } from './workbench-packet-executor'
+import { assertCleanPacketPaths, compactWorkbenchPacketExecutionResult, executeWorkbenchPacket } from './workbench-packet-executor'
 import { consumeMatchingApprovalIntentAfterConfirmedSuccess, ensurePendingApprovalIntent } from './workbench-approval-intents'
 import { attachWorkbenchEvidence, type WorkbenchEvidenceAttachment, type WorkbenchEvidenceReference } from './workbench-evidence-producers'
 import { prepareAutonomyDecisionAuthorization, type AutonomyDecisionAuthorization } from './autonomy-decision-authorization'
@@ -36,6 +36,7 @@ import { evaluateFreshnessPolicy } from './freshness-policy-engine'
 import { workbenchSessionIdForRun } from './workbench-run-session'
 import { continuationHintPaths, mergeFollowUpPaths, normalizeFollowUpContext, type WorkbenchContinuationContext } from './workbench-follow-up-context'
 import { routeAdaptiveExecution } from './adaptive-execution-router'
+import { pushCompletedWorkbenchRun } from './workbench-run-push'
 
 type Payload = Record<string, unknown>
 type RouteResult = { statusCode: number; body: Record<string, unknown> }
@@ -98,7 +99,55 @@ function contextSessionId(body: Payload): string | undefined {
     : undefined
 }
 
-function requireBrokerMutationAuthorization(body: Payload, sourceId: string, operation: 'mutation' | 'command'): Record<string, unknown> | undefined {
+const ACTION_DIRECT_FILE_CHANGE_TYPES = new Set([
+  'create', 'overwrite', 'patch', 'append', 'delete_file', 'delete_directory', 'move', 'rename', 'mkdir', 'rmdir'
+])
+
+function directMutationTargetPaths(body: Payload, changeType: string): string[] | undefined {
+  const primaryPath = typeof body.path === 'string'
+    ? body.path
+    : typeof body.from === 'string' ? body.from : undefined
+  const rawPaths = changeType === 'move' || changeType === 'rename'
+    ? [primaryPath, typeof body.to === 'string' ? body.to : undefined]
+    : [primaryPath]
+  if (rawPaths.some(value => typeof value !== 'string' || !value.trim())) return undefined
+  const normalizedPaths = rawPaths.map(value => path.posix.normalize(normalizeRepoRelativePath(value!)))
+  if (normalizedPaths.some(value => value === '..' || value.startsWith('../'))) return undefined
+  return Array.from(new Set(normalizedPaths))
+}
+
+function requireBrokerMutationAuthorization(
+  body: Payload,
+  sourceId: string,
+  operation: 'mutation' | 'command',
+  context: PortableExecutionContext = {}
+): Record<string, unknown> | undefined {
+  const changeType = typeof body.changeType === 'string' ? body.changeType : ''
+  const actionDirectFileMutation = operation === 'mutation'
+    && context.caller?.origin === 'action'
+    && ACTION_DIRECT_FILE_CHANGE_TYPES.has(changeType)
+  let targetPathsClean = false
+  if (actionDirectFileMutation) {
+    const targetPaths = directMutationTargetPaths(body, changeType)
+    if (targetPaths) {
+      const source = requireEnabledSource(sourceId)
+      try {
+        assertCleanPacketPaths(source.path, targetPaths, false, {
+          subject: 'Mutation target paths',
+          includeIgnoredPaths: true
+        })
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Mutation target paths already contain')) {
+          throw new PortableOperationError('policy_rejected', error.message, { details: { reason: 'dirty_mutation_target' } })
+        }
+        throw error
+      }
+      targetPathsClean = true
+    }
+  }
+  const nestedCommand = body.command && typeof body.command === 'object' && !Array.isArray(body.command)
+    ? body.command as Payload
+    : undefined
   const sessionId = contextSessionId(body)
   if (!sessionId) {
     const prepared = prepareAuthorizedContext(sourceId, 'explicit-source-id')
@@ -107,12 +156,25 @@ function requireBrokerMutationAuthorization(body: Payload, sourceId: string, ope
     // not mutate the repository, so stale context is a warning rather than a
     // mutation block. The no-write branch still runs after this admission.
     const policyOperation = operation === 'mutation' && (body.dryRun === true || body.preflight === true) ? 'read' : operation
-    const policy = evaluateFreshnessPolicy({ health: prepared.health, operation: policyOperation }, {})
+    const readOnlyCommandKinds = new Set(['git_status_short', 'git_diff_stat', 'git_diff_name_only', 'git_diff', 'git_log_latest', 'git_branch_current'])
+    const effectivePolicyOperation = operation === 'command' && typeof nestedCommand?.commandKind === 'string' && readOnlyCommandKinds.has(nestedCommand.commandKind)
+      ? 'read'
+      : policyOperation
+    const explicitOverride = actionDirectFileMutation
+      ? false
+      : body.confirmedByUser === true || nestedCommand?.confirmedByUser === true
+    const policy = evaluateFreshnessPolicy({
+      health: prepared.health,
+      operation: effectivePolicyOperation,
+      explicitOverride,
+      ...(targetPathsClean ? { targetPathsClean: true } : {})
+    }, {})
     if (policy.decision === 'block') throw new PortableOperationError('policy_rejected', policy.blockReason || 'Freshness policy blocked the mutation.', { details: policy })
     return { ...prepared.metadata, freshnessPolicy: policy }
   }
-  const result = authorizeContextOperation(sourceId, operation, sessionId, body.confirmedByUser === true, {
-    storeOptions: undefined
+  const result = authorizeContextOperation(sourceId, operation, sessionId, actionDirectFileMutation ? false : body.confirmedByUser === true, {
+    storeOptions: undefined,
+    ...(targetPathsClean ? { targetPathsClean: true } : {})
   })
   if (!result.ok) throw new PortableOperationError('policy_rejected', 'message' in result ? result.message : 'Context Broker authorization failed.', { details: 'policy' in result ? result.policy : undefined })
   return { ...result.metadata, freshnessPolicy: result.policy }
@@ -511,6 +573,7 @@ function throwForRouteResult(result: RouteResult): never {
     ? error.message
     : typeof body.message === 'string' ? body.message
     : typeof body.error === 'string' ? body.error
+    : typeof body.step === 'string' ? `Workbench mutation failed at ${body.step}.`
     : 'Workbench mutation failed.'
   throw new PortableOperationError(code, message, {
     details: body,
@@ -550,18 +613,40 @@ function validationFailure(statusCode: number, sourceId: string, changeType: str
   }
 }
 
-function confirmationRequired(sourceId: string, changeType: 'delete_file' | 'delete_directory' | 'move' | 'rename', requestedPath: string, normalizedPath: string, toPath?: string): RouteResult {
+function confirmationRequired(sourceId: string, changeType: 'delete_directory', requestedPath: string, normalizedPath: string): RouteResult {
   return {
     statusCode: 403,
     body: {
       status: 'needs_confirmation', code: 'REQUIRES_EXPLICIT_CONFIRMATION', sourceId, operation: changeType,
-      requestedPath, normalizedPath, ...(toPath ? { to: toPath } : {}),
-      reason: changeType === 'delete_directory' ? 'recursive_delete_requires_confirmation' : 'confirmation_required_path',
-      summary: changeType === 'delete_directory' ? 'This deletes a directory and its contents.' : 'This change requires explicit confirmation.',
+      requestedPath, normalizedPath,
+      reason: 'recursive_delete_requires_confirmation',
+      summary: 'This deletes a directory and its contents.',
       requiresConfirmation: true,
-      confirmationToken: buildWriteConfirmationToken(sourceId, changeType, normalizedPath, toPath)
+      confirmationToken: buildWriteConfirmationToken(sourceId, changeType, normalizedPath)
     }
   }
+}
+
+function findProtectedDirectoryDescendant(sourceRoot: string, sourceId: string, directoryRelativePath: string): { path: string; error: NonNullable<Extract<ReturnType<typeof validateWriteTarget>, { ok: false }>['error']>; policy: Extract<ReturnType<typeof validateWriteTarget>, { ok: false }>['policy'] } | undefined {
+  const directoryPath = path.resolve(sourceRoot, directoryRelativePath)
+  for (const entry of fs.readdirSync(directoryPath, { withFileTypes: true })) {
+    const relativePath = path.posix.join(directoryRelativePath.replace(/\\/g, '/'), entry.name)
+    const validation = validateWriteTarget({
+      sourceId,
+      requestedPath: relativePath,
+      changeType: 'delete_file',
+      sourceRoot,
+      // One explicit directory-delete confirmation covers its contents; this
+      // flag is only for evaluating path protections during the bounded scan.
+      confirmedByUser: true
+    })
+    if (validation.ok === false) return { path: relativePath, error: validation.error, policy: validation.policy }
+    if (entry.isDirectory()) {
+      const nested = findProtectedDirectoryDescendant(sourceRoot, sourceId, relativePath)
+      if (nested) return nested
+    }
+  }
+  return undefined
 }
 
 function executeWorkbenchFileChangeMutationInternal(body: Payload, context: PortableExecutionContext = {}): RouteResult {
@@ -642,6 +727,10 @@ function executeWorkbenchFileChangeMutationInternal(body: Payload, context: Port
         fs.rmdirSync(validation.fullPath)
         return { statusCode: 200, body: { status: 'deleted', sourceId, requestedPath: relPath, normalizedPath: validation.normalizedPath, path: relPath, changeType: 'rmdir', operation: 'rmdir', verified: true, existsBefore: true, existsAfter: false, directoryEmptyBefore } }
       }
+      const protectedDescendant = findProtectedDirectoryDescendant(source.path, sourceId, validation.normalizedPath)
+      if (protectedDescendant) {
+        return { statusCode: 403, body: { status: 'error', verified: false, sourceId, requestedPath: relPath, normalizedPath: validation.normalizedPath, changeType: 'delete_directory', error: { ...protectedDescendant.error, policy: protectedDescendant.policy }, protectedPath: protectedDescendant.path } }
+      }
       if (!hasValidWriteConfirmation({ sourceId, changeType: 'delete_directory', normalizedPath: validation.normalizedPath, ...confirmation })) return confirmationRequired(sourceId, 'delete_directory', relPath, validation.normalizedPath)
       if (dryRun) {
         return { statusCode: 200, body: { status: 'deleted', sourceId, requestedPath: relPath, normalizedPath: validation.normalizedPath, path: relPath, changeType: 'delete_directory', operation: 'delete_directory', verified: false, existsBefore: true, existsAfter: true, dryRun: true, preflight: true } }
@@ -650,7 +739,6 @@ function executeWorkbenchFileChangeMutationInternal(body: Payload, context: Port
       return { statusCode: 200, body: { status: 'deleted', sourceId, requestedPath: relPath, normalizedPath: validation.normalizedPath, path: relPath, changeType: 'delete_directory', operation: 'delete_directory', verified: true, existsBefore: true, existsAfter: false } }
     }
     if (changeType === 'delete_directory' || changeType === 'rmdir') return { statusCode: 400, body: { error: 'Not a directory' } }
-    if (!hasValidWriteConfirmation({ sourceId, changeType: 'delete_file', normalizedPath: validation.normalizedPath, ...confirmation })) return confirmationRequired(sourceId, 'delete_file', relPath, validation.normalizedPath)
     if (dryRun) {
       return { statusCode: 200, body: { status: 'deleted', sourceId, requestedPath: relPath, normalizedPath: validation.normalizedPath, path: relPath, changeType, operation: changeType, verified: false, existsBefore: true, existsAfter: true, dryRun: true, preflight: true } }
     }
@@ -672,17 +760,42 @@ function executeWorkbenchFileChangeMutationInternal(body: Payload, context: Port
   const to = typeof body.to === 'string' ? body.to : ''
   if (!to) return { statusCode: 400, body: { error: 'From and to required' } }
   if (!fs.existsSync(validation.fullPath)) return { statusCode: 404, body: { error: 'Source path not found' } }
+  const sourceIsDirectory = fs.statSync(validation.fullPath).isDirectory()
+  if (sourceIsDirectory) {
+    const protectedDescendant = findProtectedDirectoryDescendant(source.path, sourceId, validation.normalizedPath)
+    if (protectedDescendant) {
+      return {
+        statusCode: 403,
+        body: {
+          status: 'error', verified: false, sourceId, requestedPath: relPath,
+          normalizedPath: validation.normalizedPath, changeType,
+          error: { ...protectedDescendant.error, policy: protectedDescendant.policy },
+          protectedPath: protectedDescendant.path
+        }
+      }
+    }
+  }
   const normalizedTarget = normalizeRepoRelativePath(to)
   const target = path.resolve(path.join(source.path, normalizedTarget))
   const targetRelative = path.relative(path.resolve(source.path), target)
   if (!normalizedTarget || targetRelative === '..' || targetRelative.startsWith(`..${path.sep}`) || path.isAbsolute(targetRelative)) return { statusCode: 403, body: { error: 'Target path blocked' } }
   if (fs.existsSync(target) && body.overwrite !== true) return { statusCode: 409, body: { error: 'Target already exists' } }
-  if (!hasValidWriteConfirmation({ sourceId, changeType, normalizedPath: validation.normalizedPath, toPath: normalizedTarget, ...confirmation })) return confirmationRequired(sourceId, changeType, relPath, validation.normalizedPath, normalizedTarget)
   if (dryRun) {
     return { statusCode: 200, body: { status: 'moved', sourceId, from: relPath, to: normalizedTarget, verified: false, sourceExistsAfter: true, targetExistsAfter: false, dryRun: true, preflight: true } }
   }
   if (body.createParents === true || body.createParentDirectories === true) fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.renameSync(validation.fullPath, target)
+  if (sourceIsDirectory) {
+    const targetStats = fs.statSync(target)
+    return {
+      statusCode: 200,
+      body: {
+        status: 'moved', sourceId, from: relPath, to: normalizedTarget,
+        verified: targetStats.isDirectory(), sourceExistsAfter: false,
+        targetExistsAfter: targetStats.isDirectory(), movedEntryType: 'directory'
+      }
+    }
+  }
   const hash = verifiedWrite(target).contentHash
   return { statusCode: 200, body: { status: 'moved', sourceId, from: relPath, to: normalizedTarget, verified: true, sourceExistsAfter: false, targetExistsAfter: true, contentHashBefore: hash, contentHashAfter: hash } }
 }
@@ -700,7 +813,7 @@ export function executeWorkbenchFileChangeMutation(body: Payload, context: Porta
   let contextMetadata: Record<string, unknown> | undefined
   let result: RouteResult
   try {
-    contextMetadata = requireBrokerMutationAuthorization(body, sourceId, 'mutation')
+    contextMetadata = requireBrokerMutationAuthorization(body, sourceId, 'mutation', context)
     result = executeWorkbenchFileChangeMutationInternal(body, context)
   } catch (error) {
     if (actionRun?.created) {
@@ -920,6 +1033,47 @@ export async function executeWorkbenchCommandMutation(body: Payload, context: Po
       if (decisionAuthorization.status === 'denied' || decisionAuthorization.status === 'unavailable') {
         return decisionFailure(decisionAuthorization)
       }
+      if (decisionAuthorization.status === 'requires_confirmation') {
+        const paths = Array.isArray(parsed.request.paths)
+          ? Array.from(new Set(parsed.request.paths.filter((value): value is string => typeof value === 'string').map(value => normalizeRepoRelativePath(value)).filter(Boolean)))
+          : typeof parsed.request.outputPath === 'string' ? [normalizeRepoRelativePath(parsed.request.outputPath)].filter(Boolean) : []
+        const reason = 'persisted_autonomy_confirmation_required'
+        const operationKind = `command:${parsed.request.commandKind}`
+        const evidenceRef = decisionEvidence(decisionAuthorization.request, sourceId, decisionSessionId, activityRun.id, context.requestId)
+        const pending = ensurePendingApprovalIntent({
+          sourceId,
+          runId: activityRun.id,
+          sessionId: decisionSessionId,
+          requestId: context.requestId,
+          operationKind,
+          paths,
+          reason,
+          requestDigest: decisionAuthorization.request!.requestFingerprint,
+          decisionRequest: decisionAuthorization.request,
+          ...(evidenceRef ? { evidenceRef } : {})
+        })
+        if (pending.ok === false) {
+          return { statusCode: 503, body: { status: 'blocked', error: { code: pending.code, message: pending.message } } }
+        }
+        projectApprovalRequired(activityRun.id, sourceId, {
+          operation: parsed.request.commandKind,
+          paths,
+          reason: decisionAuthorization.message || 'This exact command requires confirmation.'
+        }, context.requestId, pending.record.approvalId)
+        return {
+          statusCode: 403,
+          body: {
+            status: 'needs_confirmation',
+            code: 'REQUIRES_DURABLE_CONFIRMATION',
+            sourceId,
+            operation: parsed.request.commandKind,
+            paths,
+            reason: decisionAuthorization.message || 'This exact command requires confirmation.',
+            requiresConfirmation: true,
+            approvalId: pending.record.approvalId
+          }
+        }
+      }
       if (decisionAuthorization.status === 'allowed') {
         effectiveRequest = { ...parsed.request, confirmedByUser: true }
       }
@@ -1033,6 +1187,15 @@ function codexDispatch(adapter: CodexDelegationAdapter | undefined, sourceRoot: 
 async function apply(body: Payload, context: PortableExecutionContext, options: { codexAvailable?: boolean | (() => boolean); codex?: CodexDelegationAdapter } = {}): Promise<RouteResult> {
   const changeType = requiredString(body, 'changeType')
   const sourceId = sourceFor(body, context)
+  if (changeType === 'push_run') {
+    const source = requireEnabledSource(sourceId)
+    const result = await pushCompletedWorkbenchRun({ sourceId, sourceRoot: source.path, runId: requiredString(body, 'runId') })
+    const accepted = result.status === 'pushed' || result.status === 'already_current'
+    return {
+      statusCode: 200,
+      body: { status: accepted ? 'ok' : result.status, verified: accepted, push: result }
+    }
+  }
   if (['create', 'overwrite', 'patch', 'append', 'delete_file', 'delete_directory', 'move', 'rename', 'mkdir', 'rmdir'].includes(changeType)) {
     const actionRun = ensureWorkbenchActionRun({
       sourceId,
@@ -1166,6 +1329,7 @@ async function apply(body: Payload, context: PortableExecutionContext, options: 
         requestId: context.requestId,
         documentationPath: typeof body.documentationPath === 'string' ? body.documentationPath : undefined,
         maxIterations: typeof body.maxIterations === 'number' ? body.maxIterations : undefined,
+        roadmapPhases: Array.isArray(body.roadmapPhases) ? body.roadmapPhases as Parameters<typeof createWorkbenchRun>[0]['roadmapPhases'] : undefined,
         dispatch: body.goalDispatch as WorkbenchGoalDispatchInput,
         goalContext,
         ...(executionMode === 'codex' ? { codex: codexDispatch(options.codex, source.path, context.requestId) } : {})
@@ -1200,6 +1364,7 @@ async function apply(body: Payload, context: PortableExecutionContext, options: 
           requestId: context.requestId,
           documentationPath: typeof body.documentationPath === 'string' ? body.documentationPath : undefined,
           maxIterations: typeof body.maxIterations === 'number' ? body.maxIterations : undefined,
+          roadmapPhases: Array.isArray(body.roadmapPhases) ? body.roadmapPhases as Parameters<typeof createWorkbenchRun>[0]['roadmapPhases'] : undefined,
           dispatch: compilation.dispatch,
           goalContext,
           ...(executionMode === 'codex' ? { codex: codexDispatch(options.codex, source.path, context.requestId) } : {})
@@ -1220,7 +1385,8 @@ async function apply(body: Payload, context: PortableExecutionContext, options: 
         autoCommit: body.autoCommit === true,
         autoPush: false,
         autonomyLevel: 'hands_off_safe',
-        goalContext
+        goalContext,
+        roadmapPhases: Array.isArray(body.roadmapPhases) ? body.roadmapPhases as Parameters<typeof createWorkbenchRun>[0]['roadmapPhases'] : undefined
       })
       return {
         statusCode: 200,
@@ -1235,7 +1401,7 @@ async function apply(body: Payload, context: PortableExecutionContext, options: 
         }
       }
     }
-    const result = createWorkbenchRun({ sourceId, goal, goalContext, documentationPath: typeof body.documentationPath === 'string' ? body.documentationPath : undefined, maxIterations: typeof body.maxIterations === 'number' ? body.maxIterations : undefined, autoCommit: body.autoCommit === true, autoPush: false, autonomyLevel: 'hands_off_safe' })
+    const result = createWorkbenchRun({ sourceId, goal, goalContext, documentationPath: typeof body.documentationPath === 'string' ? body.documentationPath : undefined, maxIterations: typeof body.maxIterations === 'number' ? body.maxIterations : undefined, autoCommit: body.autoCommit === true, autoPush: false, autonomyLevel: 'hands_off_safe', roadmapPhases: Array.isArray(body.roadmapPhases) ? body.roadmapPhases as Parameters<typeof createWorkbenchRun>[0]['roadmapPhases'] : undefined })
     return { statusCode: 200, body: { status: 'ok', created: result.created, verified: true, executionMode, providerStatus, run: getActiveWorkbenchRun(sourceId) || result.run } }
   }
   if (changeType === 'resume_run') {
@@ -1244,8 +1410,9 @@ async function apply(body: Payload, context: PortableExecutionContext, options: 
     // make a malformed Custom GPT continuation look successful.
     const runId = requiredString(body, 'runId')
     const sourceRoot = requireEnabledSource(sourceId).path
+    const run = getAgentJob(runId)
     const terminalResult = getWorkbenchGoalTerminalResult({ runId, sourceId, sourceRoot })
-    if (terminalResult) {
+    if (run?.status === 'completed' && terminalResult?.status === 'completed') {
       return {
         statusCode: 200,
         body: {

@@ -13,6 +13,7 @@ export type FreshnessPolicyInput = {
   health: RepositoryHealth
   operation: FreshnessOperation
   explicitOverride?: boolean
+  targetPathsClean?: boolean
 }
 export type FreshnessPolicyOptions = {
   now?: () => Date
@@ -141,6 +142,9 @@ export function evaluateFreshnessPolicy(input: FreshnessPolicyInput, options: Fr
 
   if (input.operation === 'mutation') {
     if (isFresh) return result(input, options, 'allow', warningCodes)
+    if (state === 'fresh_with_uncommitted_changes' && input.targetPathsClean === true) {
+      return result(input, options, 'warn', warningCodes)
+    }
     if (overrideRequested && knownSourceState) {
       addCode(warningCodes, 'override_applied')
       return result(input, options, 'warn', warningCodes, undefined, true)
@@ -149,6 +153,14 @@ export function evaluateFreshnessPolicy(input: FreshnessPolicyInput, options: Fr
   }
 
   if (isFresh) return result(input, options, 'allow', warningCodes)
+  // A repository whose index matches HEAD but has known, bounded worktree
+  // changes is safe for an explicitly confirmed command/commit. Keep the
+  // warning so callers and audit evidence retain the dirty-worktree signal;
+  // still block stale revisions, indexing, and unknown states below.
+  if (state === 'fresh_with_uncommitted_changes' && overrideRequested) {
+    addCode(warningCodes, 'override_applied')
+    return result(input, options, 'warn', warningCodes, undefined, true)
+  }
   if (overrideRequested) addCode(warningCodes, 'override_not_permitted')
   return result(input, options, 'block', warningCodes, 'Commands and commits require the strongest fresh repository guarantee.')
 }

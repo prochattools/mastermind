@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 
 const recovery = [
-  'Reimport the current Mastermind OpenAPI schema from https://mastermind.prochat.tools/api/openapi.',
-  'Use getWorkbenchStatus, readWorkbenchContext, applyWorkbenchFileChange, commitWorkbenchChanges, or runWorkbenchCommand.',
+  'Reimport the current OpenAPI schema from your configured Mastermind endpoint at /api/openapi.',
+  'Use getMastermindStatus, readMastermindContext, applyMastermindFileChange, commitMastermindChanges, or runMastermindCommand.',
   'Start a new Custom GPT chat after updating the GPT so stale Agent Mode actions are not reused.'
 ]
 

@@ -1,4 +1,4 @@
-name: workbench
+name: mastermind
 
 services:
   relay:
@@ -6,27 +6,20 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: workbench-relay
     ports:
-      - "3053:3053"
+      - "127.0.0.1:3053:3053"
     env_file:
-      # PRODUCTION: export RELAY_ENV_FILE=~/.config/buildflow/.env.relay && docker compose up -d
-      # DEV ONLY: docker compose up -d (uses committed template with no real secrets)
+      # Create this owner-local file as described in docs/installation.md.
       - ${RELAY_ENV_FILE:-packages/bridge/.env.relay}
     environment:
       BRIDGE_PORT: 3053
       RELAY_DATA_DIR: /var/lib/buildflow
       NODE_ENV: production
-      COMPOSE_PROJECT_NAME: workbench
+      COMPOSE_PROJECT_NAME: mastermind
       WORKBENCH_BUILD_SHA: ${WORKBENCH_BUILD_SHA:-${BUILDFLOW_BUILD_SHA:-unknown}}
       WORKBENCH_BUILD_TIMESTAMP: ${WORKBENCH_BUILD_TIMESTAMP:-${BUILDFLOW_BUILD_TIMESTAMP:-unknown}}
-      # Relay proxy token for authenticated relay-agent requests
-      # Generate with: openssl rand -hex 32
-      # For dev/testing, set a test value; for production, use a strong secret
-      RELAY_PROXY_TOKEN: ${RELAY_PROXY_TOKEN:-change-me-in-production}
     volumes:
-      # Preserve the existing relay state while this deployment uses the Mastermind product name.
-      - workbench-data:/var/lib/buildflow
+      - mastermind-relay-data:/var/lib/buildflow
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "const http = require('http'); http.get('http://localhost:3053/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
@@ -36,6 +29,4 @@ services:
       start_period: 5s
 
 volumes:
-  workbench-data:
-    name: buildflow_buildflow-data
-    external: true
+  mastermind-relay-data:

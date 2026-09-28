@@ -107,9 +107,18 @@ function sortedUnique(values: string[]): string[] {
   return Array.from(new Set(values)).sort()
 }
 
-function assertCleanPacketPaths(sourceRoot: string, exactPaths: string[], requireEmptyIndex: boolean): void {
-  const dirtyPacketPaths = gitLines(sourceRoot, ['status', '--porcelain=v1', '--untracked-files=all', '--', ...exactPaths])
-  if (dirtyPacketPaths.length > 0) throw new Error(`Packet paths already contain staged or unstaged changes: ${dirtyPacketPaths.join(', ')}`)
+export function assertCleanPacketPaths(
+  sourceRoot: string,
+  exactPaths: string[],
+  requireEmptyIndex: boolean,
+  options: { subject?: string; includeIgnoredPaths?: boolean } = {}
+): void {
+  const statusArgs = options.includeIgnoredPaths
+    ? ['--literal-pathspecs', 'status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching']
+    : ['status', '--porcelain=v1', '--untracked-files=all']
+  const dirtyPacketPaths = gitLines(sourceRoot, [...statusArgs, '--', ...exactPaths])
+  const subject = options.subject || 'Packet paths'
+  if (dirtyPacketPaths.length > 0) throw new Error(subject + ' already contain staged or unstaged changes: ' + dirtyPacketPaths.join(', '))
   if (requireEmptyIndex) {
     const stagedPaths = gitLines(sourceRoot, ['diff', '--cached', '--name-only'])
     if (stagedPaths.length > 0) throw new Error(`Git index already contains unrelated staged changes: ${stagedPaths.join(', ')}`)

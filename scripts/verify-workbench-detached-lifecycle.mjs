@@ -154,7 +154,7 @@ async function verify() {
   assert.match(stackScript, /node "\$SERVICE_MANAGER" validate-transport/, 'restart must validate owner-local transport configuration')
   assert.match(stackScript, /node "\$SERVICE_MANAGER" verify-auth/, 'restart must verify authenticated status')
   assert.match(stackScript, /userInfo\(\)\.homedir/, 'owner paths must ignore caller-controlled HOME')
-  assert.match(stackScript, /RUN_DIR="\$OWNER_HOME\/\.config\/workbench\/runtime-state"/, 'runtime ownership must be worktree-independent')
+  assert.match(stackScript, /RUN_DIR="\$OWNER_HOME\/\.config\/mastermind\/runtime-state"/, 'runtime ownership must be worktree-independent')
   const startBlock = stackScript.slice(stackScript.indexOf('start_stack_clean()'), stackScript.indexOf('case "${1:-restart}"'))
   assert(startBlock.indexOf('preflight_action_auth') < startBlock.indexOf('stop_stack'), 'authentication preflight must run before stopping live services')
   assert(startBlock.indexOf('preflight_transport_config') < startBlock.indexOf('stop_stack'), 'transport preflight must run before stopping live services')

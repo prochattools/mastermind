@@ -23,8 +23,8 @@ async function main() {
     toSafeCommandRequest
   } = await import('../packages/cli/src/agent/workbench-validation-jobs')
   const { listWorkbenchActivity } = await import('../packages/cli/src/agent/agent-events')
-  const validationJobStorePath = path.join(isolatedHome, '.buildflow', 'workbench-validation-jobs.json')
-  const activityStorePath = path.join(isolatedHome, '.buildflow', 'agent-events.json')
+  const validationJobStorePath = path.join(isolatedHome, '.mastermind', 'workbench-validation-jobs.json')
+  const activityStorePath = path.join(isolatedHome, '.mastermind', 'agent-events.json')
 
   const request = {
     sourceId: 'source-a',

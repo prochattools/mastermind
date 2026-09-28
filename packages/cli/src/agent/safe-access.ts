@@ -171,23 +171,13 @@ const BLOCKED_WRITE_PATTERNS = [
   /(^|\/)secret(\/|$)/i,
   /(^|\/)credentials(\/|$)/i,
   /(^|\/)[^/]*private_key[^/]*$/i,
-  /(^|\/)[^/]*credential[^/]*$/i,
-  /(^|\/)[^/]*token[^/]*$/i,
+  /(^|\/)(?:credentials?(?:\.json)?|client[_-]?secret(?:\.json)?|service[_-]?account(?:[-_][^/]*)?\.json)$/i,
   /(^|\/)\.git(\/|$)/i,
-  /(^|\/)node_modules(\/|$)/i,
-  /(^|\/)\.next(\/|$)/i,
-  /(^|\/)dist(\/|$)/i,
-  /(^|\/)build(\/|$)/i,
-  /(^|\/)coverage(\/|$)/i,
-  /(^|\/)generated(\/|$)/i,
-  /(^|\/)vendor(\/|$)/i,
-  /(^|\/)\.cache(\/|$)/i,
-  /(^|\/)\.turbo(\/|$)/i,
-  /(^|\/)\.vercel(\/|$)/i,
-  /(^|\/)\.npm(\/|$)/i,
-  /(^|\/)\.yarn(\/|$)/i,
-  /(^|\/)\.pnpm-store(\/|$)/i,
-  /(^|\/)\.prisma\/client(\/|$)/i
+  /(^|\/)\.ssh(\/|$)/i,
+  /(^|\/)\.gnupg(\/|$)/i,
+  /(^|\/)\.aws(\/|$)/i,
+  /(^|\/)\.azure(\/|$)/i,
+  /(^|\/)\.kube(\/|$)/i
 ]
 
 const SAFE_ROOT_WRITE_FILES = new Set([
@@ -255,9 +245,6 @@ const SAFE_WRITE_ROOTS = [
   '.buildflow'
 ]
 
-const PROTECTED_FILES = new Set<string>()
-const BLOCKED_DIRECTORY_NAMES = new Set(['node_modules', '.next', 'dist', 'build', 'coverage', '.git'])
-const ALLOWED_DOTFILES = new Set(['.github', '.kiro', '.ai', '.env.example', '.env.sample', '.env.template', '.env.local.example', '.env.development.example', '.env.production.example', '.gitignore', '.buildflow', '.nvmrc', '.prettierrc', '.eslintrc'])
 const CONFIRMATION_REQUIRED_GLOBS = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', '.github/**', 'LICENSE']
 const BLOCKED_CONTENT_PATTERNS = [
   ['BEGIN RSA PRIVATE', ' KEY'].join(''),
@@ -469,9 +456,6 @@ export function isWithinOrdinaryWriteRoots(normalized: string, policy?: WritePol
 function classifyConnectedRepositoryPath(normalized: string): { code: WriteValidationErrorCode; reason: string; message: string; hint: string } | null {
   const protection = evaluateConnectedRepositoryPath(normalized)
   if (protection) return { code: protection.code, reason: protection.reason, message: protection.message, hint: protection.hint }
-  if (PROTECTED_FILES.has(path.basename(normalized))) {
-    return { code: 'PROTECTED_PATH', reason: 'protected_file', message: 'This file is protected by policy.', hint: 'Use a repository file outside the protected security boundary.' }
-  }
   return null
 }
 
@@ -494,20 +478,14 @@ function classifyBlockedPath(normalized: string): { code: WriteValidationErrorCo
   if (/(\.env(\..*)?)$/i.test(normalized) || /(^|\/)\.env(\..*)?$/i.test(normalized)) {
     return { code: 'SECRET_PATH_BLOCKED', reason: 'secret_path', message: 'Files that may contain secrets are blocked.', hint: 'Choose a documentation path instead of an environment file.' }
   }
+  if (/(^|\/)\.envrc$/i.test(normalized)) {
+    return { code: 'SECRET_PATH_BLOCKED', reason: 'secret_path', message: 'Files that may contain secrets are blocked.', hint: 'Choose a documentation path instead of an environment file.' }
+  }
   if (/(^|\/)ai\/(private|secrets)(\/|$)/i.test(normalized)) {
     return { code: 'SECRET_PATH_BLOCKED', reason: 'secret_path', message: 'Private or secret AI paths are blocked.', hint: 'Use ai/skills/** for skill content and keep private notes elsewhere.' }
   }
-  if (normalized.split('/').some(part => part === '.next' || part === 'dist' || part === 'build' || part === 'coverage' || part === '.cache' || part === '.turbo' || part === '.vercel' || part === '.npm' || part === '.yarn' || part === '.pnpm-store' || part === 'generated' || part === '.prisma')) {
-    return { code: 'GENERATED_WRITE_BLOCKED', reason: 'generated_write', message: 'Generated or build output paths are blocked.', hint: 'Write to the source file or a repo note instead.' }
-  }
-  if (normalized.split('/').some(part => BLOCKED_DIRECTORY_NAMES.has(part))) {
-    return { code: 'PROTECTED_PATH', reason: 'protected_directory', message: 'Protected runtime directories are blocked.', hint: 'Write outside build, dist, node_modules, or .git directories.' }
-  }
   if (BLOCKED_WRITE_PATTERNS.some(pattern => pattern.test(normalized))) {
     return { code: 'SECRET_PATH_BLOCKED', reason: 'secret_path', message: 'This path looks like a secret or credential file.', hint: 'Use a docs or project note path instead.' }
-  }
-  if (PROTECTED_FILES.has(path.basename(normalized))) {
-    return { code: 'PROTECTED_PATH', reason: 'protected_file', message: 'This file is protected by policy.', hint: 'Use a docs path or update the source write policy if intentional.' }
   }
   return null
 }
@@ -616,6 +594,7 @@ export function validateWriteTarget(params: {
   const rawRequestedPath = requestedPath.replace(/\\/g, '/').trim()
   const normalizedPath = normalizeRepoRelativePath(requestedPath)
   const sourceRootRelativePath = normalizedPath
+  const sourceRoot = params.sourceRoot ? path.resolve(params.sourceRoot) : ''
 
   if (!requestedPath || !normalizedPath) {
     return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'WRITE_PATH_BLOCKED', message: 'This path is blocked by the source write policy.', userMessage: 'BuildFlow can read this file, but it needs a valid repo-relative path to write it.', reason: 'empty_path', hint: 'Provide a repo-relative path like docs/README.md.', requiresConfirmation: false } }
@@ -623,6 +602,51 @@ export function validateWriteTarget(params: {
 
   if (rawRequestedPath.startsWith('/')) {
     return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'ABSOLUTE_PATH_BLOCKED', message: 'Absolute paths outside the repo are blocked.', userMessage: 'BuildFlow can only write inside the connected source root.', reason: 'absolute_path', hint: 'Use a repo-relative path inside the source root.', requiresConfirmation: false } }
+  }
+
+  // Move/rename authority covers both ends. Validating only the source lets a
+  // normal project file be moved into .git, a secret path, or a symlink that
+  // resolves outside the selected repository.
+  if (params.toPath !== undefined) {
+    const rawTargetPath = params.toPath.replace(/\\/g, '/').trim()
+    const normalizedTargetPath = normalizeRepoRelativePath(params.toPath)
+    const targetProtection = classifyConnectedRepositoryPath(rawTargetPath) || classifyBlockedPath(rawTargetPath)
+    if (targetProtection) {
+      return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: targetProtection.code, message: targetProtection.message, userMessage: targetProtection.message, reason: `move_destination_${targetProtection.reason}`, hint: targetProtection.hint, requiresConfirmation: false } }
+    }
+    if (!normalizedTargetPath || !isWithinAllowedRoots(normalizedTargetPath, policy)) {
+      return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PATH_NOT_ALLOWED', message: 'The destination is outside the authorized repository write scope.', userMessage: 'BuildFlow can only move files to an allowed path inside the connected source root.', reason: 'move_destination_outside_write_scope', hint: 'Choose a destination inside the authorized repository and outside protected paths.', requiresConfirmation: false } }
+    }
+    if (sourceRoot) {
+      const targetFullPath = path.resolve(path.join(sourceRoot, normalizedTargetPath))
+      const canonicalTarget = resolvePathWithinRootAfterSymlinks(sourceRoot, targetFullPath)
+      if (!canonicalTarget) {
+        return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PATH_TRAVERSAL_BLOCKED', message: 'The destination resolves outside the connected repository.', userMessage: 'BuildFlow can only move files inside the connected source root.', reason: 'move_destination_outside_source_root', hint: 'Choose a destination whose existing parent directories resolve inside the repository.', requiresConfirmation: false } }
+      }
+      const canonicalRoot = fs.realpathSync(sourceRoot)
+      const canonicalRelativePath = path.relative(canonicalRoot, canonicalTarget).split(path.sep).join('/')
+      const canonicalProtection = classifyConnectedRepositoryPath(canonicalRelativePath) || classifyBlockedPath(canonicalRelativePath)
+      if (canonicalProtection) return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: canonicalProtection.code, message: canonicalProtection.message, userMessage: canonicalProtection.message, reason: `move_destination_${canonicalProtection.reason}`, hint: canonicalProtection.hint, requiresConfirmation: false } }
+      if (!isConfirmationRequiredPath(canonicalRelativePath) && (matchesGlobAny(policy.protectedGlobs, canonicalRelativePath) || matchesGlobAny(policy.protectedWriteGlobs, canonicalRelativePath))) {
+        return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PROTECTED_PATH', message: 'The destination resolves to a protected path.', userMessage: 'BuildFlow cannot move files to this protected path.', reason: 'move_destination_canonical_protected_path', hint: 'Choose a destination outside protected paths.', requiresConfirmation: false } }
+      }
+    }
+    if (isConfirmationRequiredPath(normalizedTargetPath) && !hasValidWriteConfirmation({
+      sourceId: params.sourceId,
+      changeType: params.changeType,
+      normalizedPath,
+      toPath: normalizedTargetPath,
+      confirmedByUser: params.confirmedByUser,
+      confirmationToken: params.confirmationToken
+    })) {
+      return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: buildConfirmationError('confirmation_required_path', 'Explicitly confirm before moving files into lockfiles, GitHub workflows, LICENSE, or Prisma migrations.') }
+    }
+    if (!isConfirmationRequiredPath(normalizedTargetPath) && matchesGlobAny(policy.protectedGlobs, normalizedTargetPath)) {
+      return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PROTECTED_PATH', message: 'The destination is protected by the source write policy.', userMessage: 'BuildFlow cannot move files to this protected path.', reason: 'move_destination_protected_glob', hint: 'Choose a destination outside source policy protectedGlobs.', requiresConfirmation: false } }
+    }
+    if (!isConfirmationRequiredPath(normalizedTargetPath) && matchesGlobAny(policy.protectedWriteGlobs, normalizedTargetPath)) {
+      return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PROTECTED_PATH', message: 'The destination is protected by the source write policy.', userMessage: 'BuildFlow cannot move files to this protected path.', reason: 'move_destination_protected_write_glob', hint: 'Choose a destination outside source policy protectedWriteGlobs.', requiresConfirmation: false } }
+    }
   }
 
   const blocked = classifyConnectedRepositoryPath(normalizedPath)
@@ -735,11 +759,19 @@ export function validateWriteTarget(params: {
     return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'RMDIR_NOT_ALLOWED', message: 'rmdir is blocked by policy.', userMessage: 'BuildFlow is not allowed to remove directories here.', reason: 'rmdir_blocked', hint: 'Use an allowed repo-local path or update the source policy.', requiresConfirmation: false } }
   }
 
-  const sourceRoot = params.sourceRoot ? path.resolve(params.sourceRoot) : ''
   const fullPath = sourceRoot ? path.resolve(path.join(sourceRoot, normalizedPath)) : normalizedPath
   const parentPath = path.dirname(fullPath)
-  if (sourceRoot && !isPathWithinRootAfterSymlinks(sourceRoot, fullPath)) {
-    return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PATH_TRAVERSAL_BLOCKED', message: 'Path traversal outside the repo is blocked.', userMessage: 'BuildFlow can only write inside the connected source root.', reason: 'path_outside_source_root', hint: 'Use a repo-relative path inside the source root.', requiresConfirmation: false } }
+  if (sourceRoot) {
+    const canonicalPath = resolvePathWithinRootAfterSymlinks(sourceRoot, fullPath)
+    if (!canonicalPath) {
+      return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PATH_TRAVERSAL_BLOCKED', message: 'Path traversal outside the repo is blocked.', userMessage: 'BuildFlow can only write inside the connected source root.', reason: 'path_outside_source_root', hint: 'Use a repo-relative path inside the source root.', requiresConfirmation: false } }
+    }
+    const canonicalRelativePath = path.relative(fs.realpathSync(sourceRoot), canonicalPath).split(path.sep).join('/')
+    const canonicalProtection = classifyConnectedRepositoryPath(canonicalRelativePath) || classifyBlockedPath(canonicalRelativePath)
+    if (canonicalProtection) return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: canonicalProtection.code, message: canonicalProtection.message, userMessage: canonicalProtection.message, reason: `canonical_${canonicalProtection.reason}`, hint: canonicalProtection.hint, requiresConfirmation: false } }
+    if (!isConfirmationRequiredPath(canonicalRelativePath) && (matchesGlobAny(policy.protectedGlobs, canonicalRelativePath) || matchesGlobAny(policy.protectedWriteGlobs, canonicalRelativePath))) {
+      return { ok: false, requestedPath, normalizedPath, sourceRootRelativePath, policy, error: { code: 'PROTECTED_PATH', message: 'This path resolves to a protected path.', userMessage: 'BuildFlow cannot write to this protected path.', reason: 'canonical_protected_path', hint: 'Use a path outside source policy protected globs.', requiresConfirmation: false } }
+    }
   }
 
   return { ok: true, requestedPath, normalizedPath, sourceRootRelativePath, fullPath, parentPath, policy }
@@ -751,20 +783,34 @@ function isPathWithinRoot(root: string, candidate: string): boolean {
 }
 
 export function isPathWithinRootAfterSymlinks(root: string, candidate: string): boolean {
+  return resolvePathWithinRootAfterSymlinks(root, candidate) !== undefined
+}
+
+export function resolvePathWithinRootAfterSymlinks(root: string, candidate: string): string | undefined {
   try {
     const rootReal = fs.realpathSync(path.resolve(root))
     let probe = path.resolve(candidate)
     const suffix: string[] = []
-    while (!fs.existsSync(probe)) {
+    while (true) {
+      try {
+        fs.lstatSync(probe)
+        break
+      } catch (error) {
+        const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
+        if (code !== 'ENOENT' && code !== 'ENOTDIR') return undefined
+      }
       const parent = path.dirname(probe)
-      if (parent === probe) return false
+      if (parent === probe) return undefined
       suffix.unshift(path.basename(probe))
       probe = parent
     }
-    const resolvedCandidate = path.resolve(fs.realpathSync(probe), ...suffix)
-    return isPathWithinRoot(rootReal, resolvedCandidate)
+    const metadata = fs.lstatSync(probe)
+    const resolvedProbe = fs.realpathSync(probe)
+    if (metadata.isSymbolicLink() && !fs.existsSync(probe)) return undefined
+    const resolvedCandidate = path.resolve(resolvedProbe, ...suffix)
+    return isPathWithinRoot(rootReal, resolvedCandidate) ? resolvedCandidate : undefined
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -841,9 +887,7 @@ export function isAllowedSafeWriteRoot(relativePath: string): boolean {
 }
 
 export function shouldIncludeEntry(name: string): boolean {
-  if (BLOCKED_DIRECTORY_NAMES.has(name)) return false
-  if (!name.startsWith('.')) return true
-  return ALLOWED_DOTFILES.has(name)
+  return evaluateConnectedRepositoryPath(name, { allowSafeEnvironmentTemplates: true }) === null
 }
 
 export function truncateContent(content: string, maxBytes: number): { content: string; truncated: boolean } {
