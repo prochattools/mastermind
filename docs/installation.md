@@ -1,168 +1,71 @@
-# Install and configure Mastermind
+# Install Mastermind MCP Workbench 4.0.0
 
-This guide installs the source-distributed, owner-local runtime. It does not
-deploy a hosted service or create an HTTPS tunnel for you.
+Use the [4.0.0 release archive and SHA-256 checksum](https://github.com/prochattools/mastermind/releases/tag/v4.0.0). Do not substitute another operator’s service URL.
 
-## Prerequisites
+## Requirements
 
-- Node.js 20.20.2 or newer in the 20.x line. The MCP workspace package
-  declares `>=20.20.2 <21`.
-- pnpm 10.33.0, pinned by the root `packageManager` field and validated with
-  the committed lockfile.
-- Git.
-- Docker Engine and Docker Compose for the full local relay stack.
-- OpenSSL for generating local random credentials.
-- A repository or folder you own and intend to authorize.
-- For ChatGPT-hosted Actions, an HTTPS origin that ChatGPT can reach.
+- macOS on Apple silicon and Git. The candidate workflow uses macOS sandboxing.
+- A compatible Node/npm installation. The tested rehearsal used a
+  self-contained Node 22.23.5 runtime with npm; the preview requires system-only
+  dynamic libraries. Select the exact runtime before building a preview.
+- For ChatGPT web, an HTTPS endpoint you control with Cloudflare Access managed
+  OAuth. The origin listens only on loopback. Arrange TLS, tunnelling,
+  protected-resource metadata, and the client's exact callback on your own
+  account before exposing the route.
 
-## Clone, install, and build
+## Configure and run
 
-```bash
-git clone https://github.com/prochattools/mastermind.git
-cd mastermind
-npm install --global pnpm@10.33.0
-pnpm install --frozen-lockfile
-pnpm build
-pnpm type-check
-```
+1. Extract the verified distribution into an application directory you own.
+2. Create two non-overlapping directories below your real home: an explicitly
+   chosen repository root and a private state directory (mode 0700). Keep
+   them separate from the application and configuration. Do not choose your
+   whole home. Start with one disposable repository.
+3. Copy the [example](workspace-config.example.json) to a private input file
+   and replace every placeholder. Supply the absolute directories, your full
+   HTTPS MCP resource URL, your own Cloudflare Access team issuer, its
+   application audience, and the exact lowercase email allowed to sign in.
+   Do not add a credential, token, or API key. Keep the final configuration
+   outside the repository and state directories.
+4. From the extracted application directory, create the private configuration
+   once, then start the origin. Change the sample configuration and port if
+   needed; route only the port you choose.
 
-The public lockfile is committed. Keep `--frozen-lockfile` so dependency
-installation fails instead of silently changing it.
+       node launch-operator.mjs setup "$HOME/mastermind-operator.json" < "$HOME/mastermind-operator-input.json"
+       node launch-operator.mjs serve "$HOME/mastermind-operator.json" 3155
 
-## Register the repository
+5. Configure the chosen MCP client against your HTTPS endpoint and complete
+   consent in its browser. Verify server version, a successful status call,
+   and no active source before enrolling the disposable repo. Confirm an
+   out-of-scope repo is refused. Rehearse a guarded edit, scoped commit and
+   preview before using real repositories.
 
-The CLI stores its source configuration under `~/.mastermind` by default.
-Initialize it, then register only the exact folder you want Mastermind to use:
+### What to replace
 
-```bash
-node packages/cli/dist/bin/workbench.js init
-node packages/cli/dist/bin/workbench.js connect /path/to/repository
-```
+| Field | Your value |
+| --- | --- |
+| `schemaVersion` | Leave as `1`. |
+| `repositoryRoot` | Absolute path under your macOS home; start with a directory containing only a disposable Git repository. |
+| `stateDirectory` | A separate absolute directory under your home, owned by you and mode `0700`. Do not put it inside the repository root or vice versa. |
+| `resourceUrl` | The full HTTPS URL you control, ending in `/mcp`. Replace the `.invalid` example. |
+| `auth.issuer` | Your Cloudflare Access team origin, without a path. |
+| `auth.audience` | The 64-character lowercase hex application audience shown for your Access app. |
+| `auth.ownerEmail` | The exact lowercase sign-in address you approved in that Access app. |
+| Loopback port (command argument) | Choose an unused port from `1024` to `65535` and route only that port. The origin binds to `127.0.0.1`. |
 
-The initial indexing step can take time on a large repository. Check the
-selected source and its status before asking an AI client to make changes.
+Use `umask 077` when creating the private input JSON. Setup **creates** the
+output at mode `0600` and refuses to overwrite an existing file. Never commit
+either configuration file or copy configuration from another installation.
+The example neither registers repositories nor configures a knowledge base.
+No public server, shared credentials, or preset permission is supplied.
 
-## Configure local credentials
+The optional preview object accepts root, githubOrigin and maintenanceVariable.
+Leave it out unless you need the exact repository's sealed public-site preview.
+The value is fixed to 0 for one validated maintenance-mode variable. No
+arbitrary environment variables or credentials are passed through this setting.
 
-Create a random Action Token using a password manager or `openssl rand -hex 32`.
-Keep it private; you will enter the same value in the Custom GPT bearer-auth
-settings. Store it in the owner configuration file with restrictive
-permissions. The following Bash prompt does not echo the value:
+## Roll back
 
-```bash
-install -d -m 700 "$HOME/.config/mastermind"
-read -r -s -p "Mastermind Action Token: " ACTION_TOKEN
-printf '\n'
-(umask 077; printf 'MASTERMIND_ACTION_TOKEN=%s\n' "$ACTION_TOKEN" > "$HOME/.config/mastermind/runtime.env")
-unset ACTION_TOKEN
-chmod 600 "$HOME/.config/mastermind/runtime.env"
-```
-
-Mastermind rejects a token file that is a symlink, owned by another user, or
-accessible to group/other users.
-
-The relay reads a separate owner-local environment file. Generate distinct
-random admin and proxy tokens; do not reuse the Action Token:
-
-```bash
-mkdir -p packages/bridge
-chmod 700 packages/bridge
-(umask 077; printf 'RELAY_ADMIN_TOKEN=%s\nRELAY_PROXY_TOKEN=%s\nRELAY_ENABLE_DEFAULT_TOKENS=false\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > packages/bridge/.env.relay)
-chmod 600 packages/bridge/.env.relay
-```
-
-`packages/bridge/.env.relay` is ignored by Git. Keep both local credential
-files backed up only in an approved password manager or secure owner backup;
-never add them to a commit.
-
-## Start and verify
-
-`pnpm local:start` uses the managed local lifecycle. It builds runtime
-packages, checks owner configuration, and manages the local agent, relay, and
-web services on ports 3052, 3053, and 3054. The relay is bound to loopback.
-Do not run it if another Mastermind instance using those services should remain
-running.
-
-```bash
-pnpm local:start
-pnpm local:verify
-curl -fsS http://127.0.0.1:3054/api/unified-health
-curl -fsS http://127.0.0.1:3054/api/openapi
-```
-
-The unified health endpoint returns HTTP 200 only when the agent, relay, and
-web API are all reachable. The OpenAPI endpoint is a separate schema check.
-Stop the managed local stack with:
-
-```bash
-pnpm local:stop
-```
-
-The historical `pnpm start:prod` command is retained as a compatibility alias
-for the same managed lifecycle. It does not kill arbitrary processes by port.
-This is an owner-local deployment, not a hosted production installer.
-
-## Connect a Custom GPT
-
-The public hosted ChatGPT integration in this release is Custom GPT Actions.
-The five-operation schema is served at `/api/openapi`; the static copy is
-`docs/openapi.chatgpt.json`.
-
-1. Publish the runtime behind a TLS-terminating HTTPS reverse proxy or a
-   trusted tunnel configured by you. Keep the Action API authenticated.
-2. Set `PUBLIC_ACTION_ORIGIN=https://your-domain.example` for the web service.
-   Use only the origin: no path, query, or fragment. HTTPS is required outside
-   loopback.
-3. Rebuild/restart the web service through the managed lifecycle, then verify
-   that `/api/openapi` advertises your configured origin.
-4. Import `https://your-domain.example/api/openapi` in the Custom GPT Action
-   editor and configure bearer authentication with your Action Token.
-5. Use `docs/CUSTOM_GPT_INSTRUCTIONS.md`. Verify status and one bounded read
-   before attempting a guarded write.
-
-The checked-in schema uses `https://your-mastermind-domain.example` as a
-placeholder. Replace it with your own reachable HTTPS origin; never point a
-hosted Action at a private localhost address.
-
-This release does not contain the staging Lab remote Plugin/App OAuth
-transport. ChatGPT plan, workspace, and account permissions can limit whether
-Custom GPT Actions are available; repository software cannot grant those
-platform features.
-
-## Upgrade
-
-Back up the repository and owner configuration first. Review the release notes
-and migration guidance for the target version, fetch the desired public tag,
-and update with a fast-forward-only operation. Reinstall dependencies with
-`pnpm install --frozen-lockfile`, run `pnpm build` and `pnpm type-check`,
-then use `pnpm local:start` and `pnpm local:verify`. Do not overwrite local
-changes or configuration as part of an upgrade.
-
-## Stop and uninstall
-
-Stop only Mastermind-managed services with `pnpm local:stop`. Back up any
-repositories, evidence, and relay data you want to retain before removing
-files. Relay state is stored in the Compose-managed volume; `local:stop`
-does not delete that volume. Remove it only after identifying the exact volume
-and confirming the backup. Remove the source checkout only after preserving
-your own changes.
-
-## Common setup failures
-
-- **Unsupported Node version:** use Node 20.20.2 or later within Node 20.x;
-  Node 21+ is outside the declared MCP engine range.
-- **Frozen install reports a lockfile mismatch:** use the repository's pnpm
-  workspace lockfile and do not regenerate it with another package manager.
-- **Action token rejected:** check that the file contains one canonical
-  `MASTERMIND_ACTION_TOKEN` assignment and has mode `0600`.
-- **Relay configuration missing:** create `packages/bridge/.env.relay` as
-  above, or point `RELAY_ENV_FILE` at an equivalent protected file.
-- **Port already occupied:** inspect the existing process and use the
-  Mastermind lifecycle commands for the instance that owns it. Do not kill an
-  arbitrary process to free a port.
-- **OpenAPI advertises the wrong host:** configure
-  `PUBLIC_ACTION_ORIGIN` with the public HTTPS origin, restart the web
-  service, and re-fetch `/api/openapi`.
-- **ChatGPT cannot connect:** confirm external HTTPS reachability, TLS,
-  bearer-token configuration, and that the schema server URL matches the
-  reachable origin exactly.
+Stop the new process and remove only its client entry or route. Restore the
+last-known-good distribution and compatible private state backup together,
+then recheck version, source scope, and a known read. Do not blindly downgrade
+a shared state directory or replace unrelated OAuth connections.

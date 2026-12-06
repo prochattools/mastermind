@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repositoryRoot": "REPLACE_WITH_ABSOLUTE_REPOSITORY_DIRECTORY",
+  "stateDirectory": "REPLACE_WITH_ABSOLUTE_PRIVATE_STATE_DIRECTORY",
+  "resourceUrl": "https://mcp.example.invalid/mcp",
+  "auth": {
+    "issuer": "https://your-team.cloudflareaccess.com",
+    "audience": "REPLACE_WITH_ACCESS_APPLICATION_AUDIENCE",
+    "ownerEmail": "owner@example.invalid"
+  }
+}

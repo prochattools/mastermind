@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mastermind goal</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.48 system-ui;background:Canvas;color:CanvasText}
+body{margin:0;padding:10px}main{border:1px solid GrayText;border-radius:14px;padding:14px;overflow-wrap:anywhere}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h2{font-size:1.13rem;margin:0}p{margin:6px 0}.badge{border:1px solid currentColor;border-radius:18px;padding:1px 9px;font-weight:650}
+[data-state=active]{color:light-dark(#1641a4,#a6beff)}[data-state=completed],[data-state=done]{color:light-dark(#006040,#7ae4b1)}
+[data-state=blocked]{color:light-dark(#924600,#ffc681)}[data-state=todo],[data-state=stopped]{color:GrayText}
+progress{width:100%;height:13px;accent-color:light-dark(#165ecc,#84adff)}ol{padding-left:22px;margin:9px 0}
+li{padding:3px 0}li strong{margin-right:7px}.meta{font-size:.84rem}summary{cursor:pointer}details{margin-top:8px}
+#objective,#steps li,#blocker,#next,#acceptance,#limits,#verification{white-space:pre-wrap}
+[hidden]{display:none}
+</style>
+<main aria-label="Mastermind goal progress">
+<header><h2 id="objective">Mastermind goal</h2><span class="badge" id="status" hidden></span></header>
+<p id="project" class="meta">Loading goal…</p>
+<p id="metric"></p><progress id="progress" aria-label="Completed checkpoints" hidden></progress>
+<ol id="steps"></ol>
+<p id="blocker" hidden></p><p id="next" hidden></p>
+<details id="more" hidden><summary>Acceptance, scope and receipts</summary><p id="acceptance"></p><p id="limits"></p><p id="verification" hidden></p><ul id="checks"></ul><code id="goal"></code></details>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const tell=(method,params)=>parent.postMessage({jsonrpc:'2.0',method,params},'*')
+let oldHeight=0
+function resize(){const height=Math.ceil(document.body.getBoundingClientRect().height);if(height&&height!==oldHeight){oldHeight=height;tell('ui/notifications/size-changed',{height})}}
+const labels={active:'In progress',blocked:'Blocked',completed:'Complete',stopped:'Stopped',todo:'To do',done:'Done'}
+function line(id,label,value){const e=el(id);e.hidden=!value;e.textContent=value?label+value:''}
+function render(data){
+ if(!data?.goalId||!Array.isArray(data.steps)||!data.project||!data.progress)return
+ el('objective').textContent=data.objective
+ el('status').textContent=labels[data.status]??'Unknown';el('status').dataset.state=data.status;el('status').hidden=false
+ el('project').textContent=[data.project.name,data.project.branch,data.project.packageManager,...Object.entries(data.project.stack??{}).map(([name,v])=>name+' '+v)].filter(Boolean).join(' · ')
+ const {total,completed,percent}=data.progress
+ el('metric').textContent=completed+' of '+total+' checkpoints · '+percent+'%'
+ const bar=el('progress');bar.max=total;bar.value=completed;bar.hidden=false
+ el('steps').replaceChildren(...data.steps.map(step=>{
+  const li=document.createElement('li'),status=document.createElement('strong')
+  status.dataset.state=step.status;status.textContent=labels[step.status]??'Unknown'
+  li.append(status,document.createTextNode(step.label+(step.evidence?' · '+step.evidence:'')));return li
+ }))
+ line('blocker','Blocker: ',data.branchChanged?'The branch changed. Reconcile scope before continuing.':data.blocker)
+ line('next','Next: ',data.branchChanged?null:data.next)
+ line('acceptance','Acceptance: ',data.acceptance);line('limits','Limits: ',data.limits);line('verification','Verified: ',data.verification)
+ el('checks').replaceChildren(...(data.receipts??[]).map(r=>{
+  const li=document.createElement('li');li.textContent=r.task+': '+r.status+' · '+r.runId;return li
+ }))
+ el('goal').textContent='Goal '+data.goalId+' · revision '+data.revision
+ el('more').hidden=false;resize()
+}
+addEventListener('message',e=>{
+ if(e.source!==parent||e.data?.jsonrpc!=='2.0')return
+ if(e.data.id===1&&e.data.result){tell('ui/notifications/initialized',{});resize()}
+ if(e.data.method==='ui/notifications/tool-result')render(e.data.params?.structuredContent)
+})
+addEventListener('openai:set_globals',()=>render(window.openai?.toolOutput))
+render(window.openai?.toolOutput)
+parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{appInfo:{name:'mastermind-goal',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*')
+new ResizeObserver(resize).observe(document.body)
+</script></html>

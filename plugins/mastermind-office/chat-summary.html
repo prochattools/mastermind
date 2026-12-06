@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mastermind Git summary</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.5 system-ui;color:var(--color-text-primary,CanvasText);background:var(--color-background-primary,Canvas)}
+body{margin:0;padding:12px}main{border:1px solid var(--color-border-primary,GrayText);border-radius:14px;padding:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h2{font-size:1.15rem;margin:0}p{margin:8px 0}.badge{border:1px solid currentColor;border-radius:20px;padding:1px 9px;font-size:.82rem}
+details{margin-top:12px}summary,button{cursor:pointer}ul{padding:0;list-style:none}li{display:flex;gap:10px;padding:5px 0;align-items:baseline}
+li span{min-width:5.2em;font-size:.85rem}code{overflow-wrap:anywhere}button{font:inherit;border:1px solid GrayText;border-radius:7px;padding:5px 9px;background:transparent;color:inherit}button:focus-visible,summary:focus-visible{outline:2px solid Highlight}#copy-status{margin-left:8px} [hidden]{display:none}
+</style>
+<main aria-label="Mastermind Git summary">
+<header><h2 id="heading">Mastermind Git summary</h2><strong id="badge" class="badge" hidden></strong></header>
+<p id="info" role="status">Loading Git summary…</p>
+<details id="commit-details" hidden><summary>Commit details</summary><p>The commit ID identifies the exact saved version. Copy it only to share or compare that version.</p><p id="copy-row" hidden><button type="button" id="copy">Copy commit SHA</button><span id="copy-status" role="status"></span></p></details>
+<details id="details" hidden><summary id="count">Changed files</summary><ul id="files"></ul></details>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+let sha='';
+let lastHeight=0;
+const notify=(method,params)=>parent.postMessage({jsonrpc:'2.0',method,params},'*');
+const resize=()=>{
+ const height=Math.ceil(document.body.getBoundingClientRect().height);
+ if(height&&lastHeight!==height){lastHeight=height;notify('ui/notifications/size-changed',{height});}
+};
+function render(data){
+ if(!data||typeof data.branch!=='string')return;
+ const committed=data.verified===true&&typeof data.commitSha==='string';
+ sha=committed?data.commitSha:data.head;
+ if(!/^[a-f0-9]{40,64}$/.test(sha??''))sha='';
+ el('heading').textContent=committed?'Local commit verified':'Repository status';
+ const items=Array.isArray(data.changes)?data.changes:(data.changed??data.paths??[]).map(path=>({kind:'changed',path}));
+ el('badge').textContent=committed?'Committed locally':items.length?'Changes present':'Clean';
+ el('badge').hidden=false;
+ el('info').textContent=data.branch+(sha?' · '+sha.slice(0,12):'')+(committed?' · Not pushed':'');
+ el('copy-row').hidden=!sha;
+ el('commit-details').hidden=!sha;
+ el('copy').textContent=committed?'Copy commit ID':'Copy current commit ID';
+ el('count').textContent=items.length+(data.truncated?'+':'')+(items.length===1?' file':' files');
+ el('details').hidden=!items.length;
+ el('details').open=items.length>0&&items.length<=5;
+ el('files').replaceChildren(...items.slice(0,40).map(item=>{
+  const li=document.createElement('li'), label=document.createElement('span'), file=document.createElement('code');
+  label.textContent=String(item.kind??'changed');
+  file.textContent=item.from?item.from+' → '+item.path:String(item.path);
+  li.append(label,file);return li;
+ }));
+ resize();
+}
+el('copy').addEventListener('click',async()=>{
+ if(!sha)return;
+ try{await navigator.clipboard.writeText(sha);el('copy-status').textContent='Copied';}
+ catch{const field=document.createElement('textarea');field.readOnly=true;field.value=sha;el('copy-row').append(field);field.focus();field.select();
+  if(document.execCommand('copy')){field.remove();el('copy-status').textContent='Copied';}else el('copy-status').textContent='SHA selected';}
+});
+window.addEventListener('message',event=>{
+ if(event.source!==parent||event.data?.jsonrpc!=='2.0')return;
+ if(event.data.id===1&&event.data.result){notify('ui/notifications/initialized',{});resize();}
+ if(event.data.method==='ui/notifications/tool-result')render(event.data.params?.structuredContent);
+});
+window.addEventListener('openai:set_globals',()=>render(window.openai?.toolOutput));
+render(window.openai?.toolOutput);
+parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{appInfo:{name:'mastermind-git-summary',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*');
+new ResizeObserver(resize).observe(document.body);
+</script>
+</html>

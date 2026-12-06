@@ -1,0 +1,15 @@
+# Third-party notices
+
+- [@hono/node-server@2.1.11](licenses/@hono__node-server@2.1.11/LICENSE) (MIT)
+- [@modelcontextprotocol/sdk@1.32.2](licenses/@modelcontextprotocol__sdk@1.32.2/LICENSE) (MIT)
+- [ajv-formats@3.0.1](licenses/ajv-formats@3.0.1/LICENSE) (MIT)
+- [ajv@8.20.0](licenses/ajv@8.20.0/LICENSE) (MIT)
+- [content-type@1.0.5](licenses/content-type@1.0.5/LICENSE) (MIT)
+- [fast-deep-equal@3.1.3](licenses/fast-deep-equal@3.1.3/LICENSE) (MIT)
+- [fast-uri@3.1.9](licenses/fast-uri@3.1.9/LICENSE) (BSD-3-Clause)
+- [hono@4.13.23](licenses/hono@4.13.23/LICENSE) (MIT)
+- [jose@6.2.3](licenses/jose@6.2.3/LICENSE.md) (MIT)
+- [json-schema-traverse@1.0.0](licenses/json-schema-traverse@1.0.0/LICENSE) (MIT)
+- [semver@7.6.2](licenses/semver@7.6.2/LICENSE) (ISC)
+- [zod-to-json-schema@3.25.2](licenses/zod-to-json-schema@3.25.2/LICENSE) (ISC)
+- [zod@4.6.7](licenses/zod@4.6.7/LICENSE) (MIT)
